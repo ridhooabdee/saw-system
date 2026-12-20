@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function TeksInput({
   value,
@@ -16,11 +16,14 @@ export function TeksInput({
   maxLength?: number;
 }) {
   const [raw, setRaw] = useState(value);
-  const [fokus, setFokus] = useState(false);
+  const fokusRef = useRef(false);
+  const nilaiRef = useRef(value);
 
   useEffect(() => {
-    if (!fokus) setRaw(value);
-  }, [value, fokus]);
+    if (value === nilaiRef.current) return;
+    nilaiRef.current = value;
+    if (!fokusRef.current) setRaw(value);
+  }, [value]);
 
   function commit(next: string) {
     const bersih = next.trim();
@@ -28,7 +31,10 @@ export function TeksInput({
       setRaw(value);
       return;
     }
-    if (bersih !== value) onCommit(bersih);
+    if (bersih !== value) {
+      nilaiRef.current = bersih;
+      onCommit(bersih);
+    }
     setRaw(bersih);
   }
 
@@ -40,9 +46,11 @@ export function TeksInput({
       aria-label={ariaLabel}
       className={className}
       onChange={(e) => setRaw(e.target.value)}
-      onFocus={() => setFokus(true)}
+      onFocus={() => {
+        fokusRef.current = true;
+      }}
       onBlur={(e) => {
-        setFokus(false);
+        fokusRef.current = false;
         commit(e.target.value);
       }}
       onKeyDown={(e) => {

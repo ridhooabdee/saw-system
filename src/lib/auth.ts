@@ -1,6 +1,29 @@
 export const SESSION_COOKIE = "spk_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 
+export const AUTH_SECRET_MIN_LENGTH = 32;
+export const ADMIN_PASSWORD_MIN_LENGTH_PRODUKSI = 8;
+const AUTH_SECRET_CONTOH = "ganti-dengan-string-acak-panjang";
+
+export function ambilAuthSecret(): string | null {
+  const secret = (process.env.AUTH_SECRET ?? "").trim();
+  if (secret.length < AUTH_SECRET_MIN_LENGTH) return null;
+  if (secret === AUTH_SECRET_CONTOH) return null;
+  return secret;
+}
+
+export function passwordAdminValid(): boolean {
+  const pass = process.env.ADMIN_PASSWORD ?? "";
+  if (pass === "") return false;
+  if (
+    process.env.NODE_ENV === "production" &&
+    pass.length < ADMIN_PASSWORD_MIN_LENGTH_PRODUKSI
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function keBase64Url(bytes: Uint8Array): string {
   let biner = "";
   for (const b of bytes) biner += String.fromCharCode(b);
@@ -91,9 +114,9 @@ export function cekKredensial(input: {
   username: string;
   password: string;
 }): boolean {
+  if (!passwordAdminValid()) return false;
   const envUser = (process.env.ADMIN_USERNAME ?? "").trim() || "admin";
   const envPass = process.env.ADMIN_PASSWORD ?? "";
-  if (envPass === "") return false;
 
   const userCocok = samaAman(input.username, envUser);
   const passCocok = samaAman(input.password, envPass);

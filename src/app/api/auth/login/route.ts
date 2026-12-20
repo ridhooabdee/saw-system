@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server";
 import {
+  ambilAuthSecret,
   buatToken,
   cekKredensial,
+  passwordAdminValid,
   SESSION_COOKIE,
   SESSION_MAX_AGE,
 } from "@/lib/auth";
+import {
+  catatGagalLogin,
+  cekBatasLogin,
+  resetBatasLogin,
+} from "@/lib/batasLogin";
 
 function galat(kode: string, pesan: string, status: number) {
   return Response.json({ error: { kode, pesan } }, { status });
+}
+
+function kunciIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  const pertama = forwarded?.split(",")[0]?.trim();
+  if (pertama) return pertama;
+  return req.headers.get("x-real-ip")?.trim() || "lokal";
 }
 
 export async function POST(req: Request) {
@@ -26,15 +40,29 @@ export async function POST(req: Request) {
     return galat("VALIDASI", "Username dan password wajib diisi.", 400);
   }
 
-  const secret = process.env.AUTH_SECRET ?? "";
-  if (!secret || !(process.env.ADMIN_PASSWORD ?? "")) {
+  const secret = ambilAuthSecret();
+  if (!secret || !passwordAdminValid()) {
     return galat("KONFIGURASI", "Konfigurasi admin belum diatur.", 500);
   }
 
+  const kunci = kunciIp(req);
+  const batas = cekBatasLogin(kunci);
+  if (!batas.boleh) {
+    const res = galat(
+      "TERLALU_BANYAK",
+      "Terlalu banyak percobaan login. Coba lagi nanti.",
+      429,
+    );
+    res.headers.set("Retry-After", String(batas.sisaDetik));
+    return res;
+  }
+
   if (!cekKredensial({ username, password })) {
+    catatGagalLogin(kunci);
     return galat("KREDENSIAL_SALAH", "Username atau password salah.", 401);
   }
 
+  resetBatasLogin(kunci);
   const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
   const token = await buatToken(secret, username, exp);
 

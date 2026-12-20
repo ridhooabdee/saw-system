@@ -6,10 +6,20 @@ import {
   bacaHasilById,
   bacaHasilTerbaru,
   bacaState,
+  bacaStateTerversi,
+  gantiNilaiAlternatif,
+  hapusAlternatif,
+  hapusKriteria,
   kosongkanData,
+  kosongkanDataTerversi,
   pangkasRiwayat,
   simpanPerhitungan,
+  simpanStateTerversi,
+  tambahAlternatif,
+  tambahKriteria,
   tulisState,
+  ubahAlternatif,
+  ubahKriteria,
 } from "@/db/queries";
 import { ALTERNATIF_BEASISWA, KRITERIA_BEASISWA } from "./fixtures/beasiswa";
 import { buatDbUji, type DbUji } from "./db-helper";
@@ -29,6 +39,97 @@ describe("query database", () => {
 
   it("mengembalikan state kosong pada database baru", async () => {
     expect(await bacaState(h.db)).toEqual({ kriteria: [], alternatif: [] });
+    expect(await bacaStateTerversi(h.db)).toEqual({
+      state: { kriteria: [], alternatif: [] },
+      versi: 0,
+    });
+  });
+
+  it("menaikkan versi state pada tulisState dan kosongkanData", async () => {
+    const state = {
+      kriteria: [{ id: "c1", kode: "C1", nama: "K1", bobot: 100, tipe: "benefit" as const }],
+      alternatif: [{ id: "a1", nama: "A1", nilai: { c1: 2 } }],
+    };
+    await tulisState(state, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(1);
+
+    await kosongkanData(h.db);
+    expect(await bacaStateTerversi(h.db)).toEqual({
+      state: { kriteria: [], alternatif: [] },
+      versi: 2,
+    });
+  });
+
+  it("simpanStateTerversi menolak versi basi tanpa mengubah state atau riwayat", async () => {
+    const state1 = {
+      kriteria: [{ id: "c1", kode: "C1", nama: "K1", bobot: 100, tipe: "benefit" as const }],
+      alternatif: [{ id: "a1", nama: "A1", nilai: { c1: 2 } }],
+    };
+    const state2 = {
+      kriteria: [{ id: "c1", kode: "C1", nama: "K1", bobot: 100, tipe: "benefit" as const }],
+      alternatif: [{ id: "a1", nama: "A1", nilai: { c1: 5 } }],
+    };
+    const hasil1 = hitungSAW(state1.kriteria, state1.alternatif);
+    const audit1 = auditData(state1.kriteria, state1.alternatif, hasil1.totalBobot);
+    const hasil2 = hitungSAW(state2.kriteria, state2.alternatif);
+    const audit2 = auditData(state2.kriteria, state2.alternatif, hasil2.totalBobot);
+
+    const pertama = await simpanStateTerversi(state1, hasil1, audit1, 0, h.db);
+    expect(pertama).toMatchObject({ konflik: false, versi: 1 });
+    if (pertama.konflik) throw new Error("tidak diharapkan konflik");
+    expect(typeof pertama.perhitunganId).toBe("string");
+    expect(await bacaStateTerversi(h.db)).toEqual({ state: state1, versi: 1 });
+    expect(await bacaHasil(h.db)).toHaveLength(1);
+
+    const basi = await simpanStateTerversi(state2, hasil2, audit2, 0, h.db);
+    expect(basi).toEqual({ konflik: true, versi: 1 });
+    expect(await bacaState(h.db)).toEqual(state1);
+    expect(await bacaHasil(h.db)).toHaveLength(1);
+
+    const kedua = await simpanStateTerversi(state2, hasil2, audit2, 1, h.db);
+    expect(kedua).toMatchObject({ konflik: false, versi: 2 });
+    expect(await bacaState(h.db)).toEqual(state2);
+    expect(await bacaHasil(h.db)).toHaveLength(2);
+  });
+
+  it("kosongkanDataTerversi menolak versi basi lalu mengosongkan saat versi cocok", async () => {
+    const state = {
+      kriteria: [{ id: "c1", kode: "C1", nama: "K1", bobot: 100, tipe: "benefit" as const }],
+      alternatif: [{ id: "a1", nama: "A1", nilai: { c1: 2 } }],
+    };
+    await tulisState(state, h.db);
+
+    expect(await kosongkanDataTerversi(0, h.db)).toEqual({ konflik: true, versi: 1 });
+    expect(await bacaState(h.db)).toEqual(state);
+
+    expect(await kosongkanDataTerversi(1, h.db)).toEqual({ konflik: false, versi: 2 });
+    expect(await bacaState(h.db)).toEqual({ kriteria: [], alternatif: [] });
+  });
+
+  it("operasi CRUD kriteria, alternatif, dan nilai ikut menaikkan versi state", async () => {
+    const k = await tambahKriteria(
+      { kode: "C1", nama: "K1", bobot: 100, tipe: "benefit" },
+      h.db,
+    );
+    expect((await bacaStateTerversi(h.db)).versi).toBe(1);
+
+    await ubahKriteria(k.id, { nama: "K1 Baru" }, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(2);
+
+    const a = await tambahAlternatif({ nama: "A1" }, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(3);
+
+    await ubahAlternatif(a.id, { nama: "A1 Baru" }, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(4);
+
+    await gantiNilaiAlternatif(a.id, { [k.id]: 3 }, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(5);
+
+    await hapusAlternatif(a.id, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(6);
+
+    await hapusKriteria(k.id, h.db);
+    expect((await bacaStateTerversi(h.db)).versi).toBe(7);
   });
 
   it("menyimpan lalu membaca kembali state sesuai urutan", async () => {

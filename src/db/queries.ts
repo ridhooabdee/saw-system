@@ -1,5 +1,5 @@
 import type { BatchItem } from "drizzle-orm/batch";
-import { asc, desc, eq, max, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, max, notInArray, sql } from "drizzle-orm";
 import type { HasilAudit } from "@/lib/audit";
 import type { AlternatifInput, HasilSAW, KriteriaInput, TipeKriteria } from "@/lib/saw";
 import { getDb, type Db } from "./client";
@@ -9,14 +9,30 @@ import {
   nilai,
   perhitungan,
   perhitunganDetail,
+  stateVersi,
 } from "./schema";
 
 type Query = BatchItem<"sqlite">;
+type DbTransaksi = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Eksekutor = Db | DbTransaksi;
 
 export interface StateData {
   kriteria: KriteriaInput[];
   alternatif: AlternatifInput[];
 }
+
+export interface StateTerversi {
+  state: StateData;
+  versi: number;
+}
+
+export type HasilSimpanState =
+  | { konflik: false; versi: number; perhitunganId: string }
+  | { konflik: true; versi: number };
+
+export type HasilKosongkan =
+  | { konflik: false; versi: number }
+  | { konflik: true; versi: number };
 
 export interface RingkasanPerhitungan {
   id: string;
@@ -55,6 +71,62 @@ async function jalankanBatch(db: Db, queries: Query[]): Promise<void> {
   await db.batch(queries as [Query, ...Query[]]);
 }
 
+async function pastikanBarisVersi(db: Eksekutor): Promise<void> {
+  await db
+    .insert(stateVersi)
+    .values({ id: 1, versi: 0 })
+    .onConflictDoNothing();
+}
+
+async function bacaVersi(db: Eksekutor): Promise<number> {
+  const [row] = await db
+    .select({ versi: stateVersi.versi })
+    .from(stateVersi)
+    .where(eq(stateVersi.id, 1))
+    .limit(1);
+  return row?.versi ?? 0;
+}
+
+async function naikkanVersi(db: Eksekutor): Promise<number> {
+  const [row] = await db
+    .insert(stateVersi)
+    .values({ id: 1, versi: 1 })
+    .onConflictDoUpdate({
+      target: stateVersi.id,
+      set: { versi: sql`${stateVersi.versi} + 1` },
+    })
+    .returning({ versi: stateVersi.versi });
+  return row?.versi ?? 1;
+}
+
+async function klaimVersi(
+  db: Eksekutor,
+  versiKlien: number | undefined,
+): Promise<{ ok: true; versi: number } | { ok: false; versi: number }> {
+  await pastikanBarisVersi(db);
+  if (versiKlien === undefined) {
+    return { ok: true, versi: await naikkanVersi(db) };
+  }
+
+  const [row] = await db
+    .update(stateVersi)
+    .set({ versi: sql`${stateVersi.versi} + 1` })
+    .where(and(eq(stateVersi.id, 1), eq(stateVersi.versi, versiKlien)))
+    .returning({ versi: stateVersi.versi });
+  if (row) return { ok: true, versi: row.versi };
+  return { ok: false, versi: await bacaVersi(db) };
+}
+
+function queryNaikkanVersi(db: Db): Query {
+  return db
+    .insert(stateVersi)
+    .values({ id: 1, versi: 1 })
+    .onConflictDoUpdate({
+      target: stateVersi.id,
+      set: { versi: sql`${stateVersi.versi} + 1` },
+    });
+}
+
 export async function bacaState(db: Db = getDb()): Promise<StateData> {
   const barisKriteria = await db
     .select()
@@ -91,41 +163,40 @@ export async function bacaState(db: Db = getDb()): Promise<StateData> {
   };
 }
 
-export async function tulisState(
-  state: StateData,
+export async function bacaStateTerversi(
   db: Db = getDb(),
-): Promise<void> {
-  const queries: Query[] = [
-    db.delete(nilai),
-    db.delete(alternatif),
-    db.delete(kriteria),
-  ];
+): Promise<StateTerversi> {
+  const versi = await bacaVersi(db);
+  const state = await bacaState(db);
+  return { state, versi };
+}
+
+async function tulisStateIsi(db: Eksekutor, state: StateData): Promise<void> {
+  await db.delete(nilai);
+  await db.delete(alternatif);
+  await db.delete(kriteria);
 
   if (state.kriteria.length > 0) {
-    queries.push(
-      db.insert(kriteria).values(
-        state.kriteria.map((k, urutan) => ({
-          id: k.id,
-          kode: k.kode,
-          nama: k.nama,
-          bobot: k.bobot,
-          tipe: k.tipe,
-          urutan,
-        })),
-      ),
+    await db.insert(kriteria).values(
+      state.kriteria.map((k, urutan) => ({
+        id: k.id,
+        kode: k.kode,
+        nama: k.nama,
+        bobot: k.bobot,
+        tipe: k.tipe,
+        urutan,
+      })),
     );
   }
 
   if (state.alternatif.length > 0) {
-    queries.push(
-      db.insert(alternatif).values(
-        state.alternatif.map((a, urutan) => ({
-          id: a.id,
-          nama: a.nama,
-          deskripsi: null,
-          urutan,
-        })),
-      ),
+    await db.insert(alternatif).values(
+      state.alternatif.map((a, urutan) => ({
+        id: a.id,
+        nama: a.nama,
+        deskripsi: null,
+        urutan,
+      })),
     );
   }
 
@@ -137,20 +208,62 @@ export async function tulisState(
     })),
   );
   if (barisNilai.length > 0) {
-    queries.push(db.insert(nilai).values(barisNilai));
+    await db.insert(nilai).values(barisNilai);
   }
+}
 
-  await jalankanBatch(db, queries);
+export async function tulisState(
+  state: StateData,
+  db: Db = getDb(),
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await naikkanVersi(tx);
+    await tulisStateIsi(tx, state);
+  });
+}
+
+async function kosongkanIsi(db: Eksekutor): Promise<void> {
+  await db.delete(perhitunganDetail);
+  await db.delete(perhitungan);
+  await db.delete(nilai);
+  await db.delete(alternatif);
+  await db.delete(kriteria);
+}
+
+export async function kosongkanDataTerversi(
+  versiKlien: number | undefined,
+  db: Db = getDb(),
+): Promise<HasilKosongkan> {
+  return db.transaction(async (tx) => {
+    const klaim = await klaimVersi(tx, versiKlien);
+    if (!klaim.ok) return { konflik: true as const, versi: klaim.versi };
+    await kosongkanIsi(tx);
+    return { konflik: false as const, versi: klaim.versi };
+  });
 }
 
 export async function kosongkanData(db: Db = getDb()): Promise<void> {
-  await jalankanBatch(db, [
-    db.delete(perhitunganDetail),
-    db.delete(perhitungan),
-    db.delete(nilai),
-    db.delete(alternatif),
-    db.delete(kriteria),
-  ]);
+  await db.transaction(async (tx) => {
+    await naikkanVersi(tx);
+    await kosongkanIsi(tx);
+  });
+}
+
+export async function simpanStateTerversi(
+  state: StateData,
+  hasil: HasilSAW,
+  audit: HasilAudit,
+  versiKlien: number | undefined,
+  db: Db = getDb(),
+): Promise<HasilSimpanState> {
+  return db.transaction(async (tx) => {
+    const klaim = await klaimVersi(tx, versiKlien);
+    if (!klaim.ok) return { konflik: true as const, versi: klaim.versi };
+    await tulisStateIsi(tx, state);
+    const perhitunganId = await simpanPerhitunganIsi(tx, hasil, audit);
+    await pangkasRiwayatIsi(tx, 50);
+    return { konflik: false as const, versi: klaim.versi, perhitunganId };
+  });
 }
 
 export async function tambahKriteria(
@@ -180,6 +293,7 @@ export async function tambahKriteria(
       ),
     );
   }
+  queries.push(queryNaikkanVersi(db));
   await jalankanBatch(db, queries);
 
   return { id, ...input };
@@ -204,7 +318,10 @@ export async function ubahKriteria(
   if (input.tipe !== undefined) patch.tipe = input.tipe;
 
   if (Object.keys(patch).length > 0) {
-    await db.update(kriteria).set(patch).where(eq(kriteria.id, id));
+    await jalankanBatch(db, [
+      db.update(kriteria).set(patch).where(eq(kriteria.id, id)),
+      queryNaikkanVersi(db),
+    ]);
   }
 
   return {
@@ -230,6 +347,7 @@ export async function hapusKriteria(
   await jalankanBatch(db, [
     db.delete(nilai).where(eq(nilai.kriteriaId, id)),
     db.delete(kriteria).where(eq(kriteria.id, id)),
+    queryNaikkanVersi(db),
   ]);
   return true;
 }
@@ -264,6 +382,7 @@ export async function tambahAlternatif(
       ),
     );
   }
+  queries.push(queryNaikkanVersi(db));
   await jalankanBatch(db, queries);
 
   return {
@@ -287,7 +406,10 @@ export async function ubahAlternatif(
 
   const nama = input.nama ?? row.nama;
   if (input.nama !== undefined) {
-    await db.update(alternatif).set({ nama }).where(eq(alternatif.id, id));
+    await jalankanBatch(db, [
+      db.update(alternatif).set({ nama }).where(eq(alternatif.id, id)),
+      queryNaikkanVersi(db),
+    ]);
   }
 
   const barisNilai = await db
@@ -318,6 +440,7 @@ export async function hapusAlternatif(
   await jalankanBatch(db, [
     db.delete(nilai).where(eq(nilai.alternatifId, id)),
     db.delete(alternatif).where(eq(alternatif.id, id)),
+    queryNaikkanVersi(db),
   ]);
   return true;
 }
@@ -349,14 +472,15 @@ export async function gantiNilaiAlternatif(
       ),
     );
   }
+  queries.push(queryNaikkanVersi(db));
   await jalankanBatch(db, queries);
   return true;
 }
 
-export async function simpanPerhitungan(
+async function simpanPerhitunganIsi(
+  db: Eksekutor,
   hasil: HasilSAW,
   audit: HasilAudit,
-  db: Db = getDb(),
 ): Promise<string> {
   const id = crypto.randomUUID();
   const peringatan = JSON.stringify(
@@ -373,34 +497,33 @@ export async function simpanPerhitungan(
     w: JSON.stringify(h.w),
   }));
 
-  const queries: Query[] = [
-    db.insert(perhitungan).values({
-      id,
-      dibuatPada: Date.now(),
-      totalBobot: hasil.totalBobot,
-      jumlahAlternatif: hasil.hasil.length,
-      jumlahKriteria: Object.keys(hasil.kolom).length,
-      valid: audit.warnCount === 0,
-      peringatan,
-    }),
-  ];
+  await db.insert(perhitungan).values({
+    id,
+    dibuatPada: Date.now(),
+    totalBobot: hasil.totalBobot,
+    jumlahAlternatif: hasil.hasil.length,
+    jumlahKriteria: Object.keys(hasil.kolom).length,
+    valid: audit.warnCount === 0,
+    peringatan,
+  });
   if (detailRows.length > 0) {
-    queries.push(db.insert(perhitunganDetail).values(detailRows));
+    await db.insert(perhitunganDetail).values(detailRows);
   }
-
-  await jalankanBatch(db, queries);
   return id;
 }
 
-export async function pangkasRiwayat(
-  maks = 50,
+export async function simpanPerhitungan(
+  hasil: HasilSAW,
+  audit: HasilAudit,
   db: Db = getDb(),
-): Promise<void> {
+): Promise<string> {
+  return db.transaction((tx) => simpanPerhitunganIsi(tx, hasil, audit));
+}
+
+async function pangkasRiwayatIsi(db: Eksekutor, maks: number): Promise<void> {
   if (maks <= 0) {
-    await jalankanBatch(db, [
-      db.delete(perhitunganDetail),
-      db.delete(perhitungan),
-    ]);
+    await db.delete(perhitunganDetail);
+    await db.delete(perhitungan);
     return;
   }
 
@@ -412,19 +535,22 @@ export async function pangkasRiwayat(
   const ids = dipertahankan.map((row) => row.id);
 
   if (ids.length === 0) {
-    await jalankanBatch(db, [
-      db.delete(perhitunganDetail),
-      db.delete(perhitungan),
-    ]);
+    await db.delete(perhitunganDetail);
+    await db.delete(perhitungan);
     return;
   }
 
-  await jalankanBatch(db, [
-    db
-      .delete(perhitunganDetail)
-      .where(notInArray(perhitunganDetail.perhitunganId, ids)),
-    db.delete(perhitungan).where(notInArray(perhitungan.id, ids)),
-  ]);
+  await db
+    .delete(perhitunganDetail)
+    .where(notInArray(perhitunganDetail.perhitunganId, ids));
+  await db.delete(perhitungan).where(notInArray(perhitungan.id, ids));
+}
+
+export async function pangkasRiwayat(
+  maks = 50,
+  db: Db = getDb(),
+): Promise<void> {
+  await db.transaction((tx) => pangkasRiwayatIsi(tx, maks));
 }
 
 function petakanRingkasan(row: typeof perhitungan.$inferSelect): RingkasanPerhitungan {

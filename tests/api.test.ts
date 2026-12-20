@@ -9,15 +9,28 @@ import { DELETE as hapusKriteria, PATCH as ubahKriteria } from "@/app/api/kriter
 import { GET as getKriteria, POST as postKriteria } from "@/app/api/kriteria/route";
 import { PUT as putNilai } from "@/app/api/nilai/route";
 import { PUT as putState } from "@/app/api/state/route";
-import { bacaState, kosongkanData, tulisState, type StateData } from "@/db/queries";
+import {
+  bacaState,
+  bacaStateTerversi,
+  kosongkanData,
+  tulisState,
+  type StateData,
+} from "@/db/queries";
 import { ALTERNATIF_BEASISWA, KRITERIA_BEASISWA } from "./fixtures/beasiswa";
 import { buatDbUji, type DbUji } from "./db-helper";
 
-function req(method: string, url: string, body?: unknown): Request {
+function req(
+  method: string,
+  url: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Request {
   const init: RequestInit = { method };
   if (body !== undefined) {
-    init.headers = { "content-type": "application/json" };
+    init.headers = { "content-type": "application/json", ...headers };
     init.body = JSON.stringify(body);
+  } else if (headers) {
+    init.headers = headers;
   }
   return new Request(`http://localhost${url}`, init);
 }
@@ -532,10 +545,11 @@ describe("API SPK SAW", () => {
     it("POST /api/data/kosongkan mengosongkan seluruh tabel", async () => {
       await putState(req("PUT", "/api/state", stateGolden()));
       expect(await jumlahBaris(h, "perhitungan")).toBe(1);
+      const versiAwal = (await bacaStateTerversi(h.db)).versi;
 
-      const res = await kosongkan();
+      const res = await kosongkan(req("POST", "/api/data/kosongkan"));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true });
+      expect(await res.json()).toEqual({ ok: true, versi: versiAwal + 1 });
 
       for (const tabel of [
         "kriteria",
@@ -549,6 +563,92 @@ describe("API SPK SAW", () => {
       expect((await (await getKriteria()).json()).kriteria).toEqual([]);
       expect((await (await getAlternatif()).json()).alternatif).toEqual([]);
       expect((await (await getHasil()).json()).hasil).toEqual([]);
+    });
+
+    it("PUT /api/state menolak versi basi dengan 409 lalu menerima versi terbaru", async () => {
+      const state1 = stateGolden();
+      const versiAwal = (await bacaStateTerversi(h.db)).versi;
+
+      const res1 = await putState(
+        req("PUT", "/api/state", state1, {
+          "x-state-version": String(versiAwal),
+        }),
+      );
+      expect(res1.status).toBe(200);
+      const body1 = await res1.json();
+      expect(body1.versi).toBe(versiAwal + 1);
+      expect(typeof body1.perhitunganId).toBe("string");
+
+      const idKriteriaPertama = state1.kriteria[0].id;
+      const state2: StateData = {
+        kriteria: state1.kriteria,
+        alternatif: state1.alternatif.map((a) => ({
+          ...a,
+          nilai: {
+            ...a.nilai,
+            [idKriteriaPertama]: a.nilai[idKriteriaPertama] + 1,
+          },
+        })),
+      };
+
+      const basi = await putState(
+        req("PUT", "/api/state", state2, {
+          "x-state-version": String(versiAwal),
+        }),
+      );
+      expect(basi.status).toBe(409);
+      const bodyBasi = await basi.json();
+      expect(bodyBasi.error.kode).toBe("KONFLIK");
+      expect(bodyBasi.versi).toBe(versiAwal + 1);
+      expect(await bacaState(h.db)).toEqual(state1);
+      expect((await (await getHasil()).json()).hasil).toHaveLength(1);
+
+      const res2 = await putState(
+        req("PUT", "/api/state", state2, {
+          "x-state-version": String(versiAwal + 1),
+        }),
+      );
+      expect(res2.status).toBe(200);
+      const body2 = await res2.json();
+      expect(body2.versi).toBe(versiAwal + 2);
+      expect(await bacaState(h.db)).toEqual(state2);
+      expect((await (await getHasil()).json()).hasil).toHaveLength(2);
+
+      const headerSalah = await putState(
+        req("PUT", "/api/state", state2, { "x-state-version": "abc" }),
+      );
+      expect(headerSalah.status).toBe(400);
+      expect((await headerSalah.json()).error.kode).toBe("VALIDASI");
+    });
+
+    it("POST /api/data/kosongkan menolak versi basi dengan 409 tanpa menghapus data", async () => {
+      const state = stateGolden();
+      const versiAwal = (await bacaStateTerversi(h.db)).versi;
+      await putState(
+        req("PUT", "/api/state", state, {
+          "x-state-version": String(versiAwal),
+        }),
+      );
+
+      const basi = await kosongkan(
+        req("POST", "/api/data/kosongkan", undefined, {
+          "x-state-version": String(versiAwal),
+        }),
+      );
+      expect(basi.status).toBe(409);
+      const bodyBasi = await basi.json();
+      expect(bodyBasi.error.kode).toBe("KONFLIK");
+      expect(bodyBasi.versi).toBe(versiAwal + 1);
+      expect(await bacaState(h.db)).toEqual(state);
+
+      const ok = await kosongkan(
+        req("POST", "/api/data/kosongkan", undefined, {
+          "x-state-version": String(versiAwal + 1),
+        }),
+      );
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ ok: true, versi: versiAwal + 2 });
+      expect(await bacaState(h.db)).toEqual({ kriteria: [], alternatif: [] });
     });
   });
 });

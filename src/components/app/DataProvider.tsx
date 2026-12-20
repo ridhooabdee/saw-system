@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -12,9 +13,10 @@ import {
 import type { StateData } from "@/db/queries";
 import { auditData, type HasilAudit } from "@/lib/audit";
 import { hitungSAW, type HasilSAW, type TipeKriteria } from "@/lib/saw";
+import { SinkronState, type StatusSimpan } from "@/lib/sinkron";
 import { useToast } from "./Toast";
 
-export type StatusSimpan = "idle" | "menyimpan" | "tersimpan" | "gagal";
+export type { StatusSimpan };
 
 export interface KriteriaBaruInput {
   kode: string;
@@ -39,60 +41,67 @@ interface DataContextValue {
   ubahNilai: (alternatifId: string, kriteriaId: string, nilai: number) => void;
   kosongkanData: () => Promise<void>;
   cobaSimpanLagi: () => void;
+  flushSimpan: () => Promise<boolean>;
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({
   initialState,
+  initialVersi,
   children,
 }: {
   initialState: StateData;
+  initialVersi: number;
   children: React.ReactNode;
 }) {
   const [state, setState] = useState<StateData>(initialState);
   const [statusSimpan, setStatusSimpan] = useState<StatusSimpan>("idle");
   const stateRef = useRef(state);
-  const versiRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const router = useRouter();
   const { showToast } = useToast();
+  const sinkronRef = useRef<SinkronState | null>(null);
 
-  const simpan = useCallback(async () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    const versi = versiRef.current;
-    const data = stateRef.current;
-    setStatusSimpan("menyimpan");
-    try {
-      const res = await fetch("/api/state", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (versi === versiRef.current) setStatusSimpan("tersimpan");
-    } catch {
-      if (versi === versiRef.current) {
-        setStatusSimpan("gagal");
-        showToast("Gagal menyimpan data ke server", true);
-      }
-    }
-  }, [showToast]);
-
-  const jadwalkanSimpan = useCallback(() => {
-    versiRef.current += 1;
-    setStatusSimpan("menyimpan");
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      void simpan();
-    }, 600);
-  }, [simpan]);
+  if (!sinkronRef.current) {
+    sinkronRef.current = new SinkronState({
+      ambilState: () => stateRef.current,
+      versiAwal: initialVersi,
+      onStatus: (status) => setStatusSimpan(status),
+      onToast: (pesan, error) => showToast(pesan, error),
+      onSesiBerakhir: () => {
+        showToast("Sesi berakhir, silakan masuk kembali", true);
+        router.replace("/login");
+        router.refresh();
+      },
+      onKonflik: () => {
+        showToast(
+          "Data telah diubah di tab atau perangkat lain. Muat ulang halaman.",
+          true,
+        );
+      },
+    });
+  }
 
   useEffect(() => {
+    const sinkron = sinkronRef.current;
+    if (!sinkron) return;
+
+    const saatVisibilityBerubah = () => {
+      if (document.visibilityState === "hidden") {
+        void sinkron.simpan(false);
+      }
+    };
+    const saatPageHide = () => {
+      sinkron.flushKeepalive();
+    };
+
+    document.addEventListener("visibilitychange", saatVisibilityBerubah);
+    window.addEventListener("pagehide", saatPageHide);
+
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      document.removeEventListener("visibilitychange", saatVisibilityBerubah);
+      window.removeEventListener("pagehide", saatPageHide);
+      sinkron.flushKeepalive();
     };
   }, []);
 
@@ -101,9 +110,9 @@ export function DataProvider({
       const berikut = ubah(stateRef.current);
       stateRef.current = berikut;
       setState(berikut);
-      jadwalkanSimpan();
+      sinkronRef.current?.jadwalkanSimpan();
     },
-    [jadwalkanSimpan],
+    [],
   );
 
   const tambahKriteria = useCallback(
@@ -203,34 +212,20 @@ export function DataProvider({
   );
 
   const kosongkanData = useCallback(async () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    versiRef.current += 1;
-    const versi = versiRef.current;
-    setStatusSimpan("menyimpan");
-    try {
-      const res = await fetch("/api/data/kosongkan", { method: "POST" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (versi === versiRef.current) {
-        const kosong: StateData = { kriteria: [], alternatif: [] };
-        stateRef.current = kosong;
-        setState(kosong);
-        setStatusSimpan("tersimpan");
-        showToast("Semua data berhasil dikosongkan");
-      }
-    } catch {
-      if (versi === versiRef.current) {
-        setStatusSimpan("gagal");
-        showToast("Gagal mengosongkan data", true);
-      }
-    }
-  }, [showToast]);
+    const berhasil = (await sinkronRef.current?.kosongkan()) ?? false;
+    if (!berhasil) return;
+    const kosong: StateData = { kriteria: [], alternatif: [] };
+    stateRef.current = kosong;
+    setState(kosong);
+  }, []);
 
   const cobaSimpanLagi = useCallback(() => {
-    void simpan();
-  }, [simpan]);
+    void sinkronRef.current?.simpan(true);
+  }, []);
+
+  const flushSimpan = useCallback(() => {
+    return sinkronRef.current?.flush() ?? Promise.resolve(false);
+  }, []);
 
   const hasil = useMemo(
     () => hitungSAW(state.kriteria, state.alternatif),
@@ -256,6 +251,7 @@ export function DataProvider({
       ubahNilai,
       kosongkanData,
       cobaSimpanLagi,
+      flushSimpan,
     }),
     [
       state,
@@ -271,6 +267,7 @@ export function DataProvider({
       ubahNilai,
       kosongkanData,
       cobaSimpanLagi,
+      flushSimpan,
     ],
   );
 

@@ -75,7 +75,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { state, audit, kosongkanData } = useData();
+  const { state, audit, kosongkanData, flushSimpan } = useData();
   const { showToast } = useToast();
   const [sidebarTerbuka, setSidebarTerbuka] = useState(false);
   const [keluar, setKeluar] = useState(false);
@@ -110,6 +110,16 @@ export function AppShell({
   async function handleLogout() {
     if (keluar) return;
     setKeluar(true);
+    let tersimpan = false;
+    try {
+      tersimpan = await flushSimpan();
+    } catch {
+      tersimpan = false;
+    }
+    if (!tersimpan) {
+      setKeluar(false);
+      return;
+    }
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {

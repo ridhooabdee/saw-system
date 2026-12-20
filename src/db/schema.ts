@@ -58,3 +58,8 @@ export const perhitunganDetail = sqliteTable("perhitungan_detail", {
   r: text("r").notNull(),
   w: text("w").notNull(),
 });
+
+export const stateVersi = sqliteTable("state_versi", {
+  id: integer("id").primaryKey(),
+  versi: integer("versi").notNull(),
+});

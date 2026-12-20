@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parseNilaiInput } from "@/lib/nilaiInput";
 
 interface NilaiInputProps {
@@ -21,11 +21,14 @@ export function NilaiInput({
   ariaLabel,
 }: NilaiInputProps) {
   const [raw, setRaw] = useState(String(value));
-  const [fokus, setFokus] = useState(false);
+  const fokusRef = useRef(false);
+  const nilaiRef = useRef(value);
 
   useEffect(() => {
-    if (!fokus) setRaw(String(value));
-  }, [value, fokus]);
+    if (value === nilaiRef.current) return;
+    nilaiRef.current = value;
+    if (!fokusRef.current) setRaw(String(value));
+  }, [value]);
 
   function clamp(n: number): number {
     if (min !== undefined && n < min) return min;
@@ -40,8 +43,11 @@ export function NilaiInput({
       return;
     }
     const n = clamp(parsed);
-    if (n !== value) onCommit(n);
-    setRaw(String(n));
+    if (n !== value) {
+      nilaiRef.current = n;
+      onCommit(n);
+    }
+    setRaw(n === parsed ? rawValue.trim() : String(n));
   }
 
   return (
@@ -57,12 +63,17 @@ export function NilaiInput({
         const parsed = parseNilaiInput(next);
         if (parsed !== null) {
           const n = clamp(parsed);
-          if (n !== value) onCommit(n);
+          if (n !== value) {
+            nilaiRef.current = n;
+            onCommit(n);
+          }
         }
       }}
-      onFocus={() => setFokus(true)}
+      onFocus={() => {
+        fokusRef.current = true;
+      }}
       onBlur={(e) => {
-        setFokus(false);
+        fokusRef.current = false;
         commit(e.target.value);
       }}
       onKeyDown={(e) => {

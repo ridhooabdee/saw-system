@@ -1,8 +1,9 @@
 import { getDb } from "@/db/client";
-import { pangkasRiwayat, simpanPerhitungan, tulisState } from "@/db/queries";
+import { simpanStateTerversi } from "@/db/queries";
 import { auditData } from "@/lib/audit";
 import { hitungSAW } from "@/lib/saw";
 import { skemaState } from "@/lib/validasi";
+import { bacaVersiDariHeader } from "@/lib/versiState";
 
 export const runtime = "nodejs";
 
@@ -31,15 +32,50 @@ export async function PUT(req: Request) {
     );
   }
 
+  const versiHeader = bacaVersiDariHeader(req);
+  if (!versiHeader.valid) {
+    return Response.json(
+      {
+        error: {
+          kode: "VALIDASI",
+          pesan: "Header versi state tidak valid.",
+        },
+      },
+      { status: 400 },
+    );
+  }
+
   try {
     const db = getDb();
     const state = parsed.data;
-    await tulisState(state, db);
     const hasil = hitungSAW(state.kriteria, state.alternatif);
     const audit = auditData(state.kriteria, state.alternatif, hasil.totalBobot);
-    const perhitunganId = await simpanPerhitungan(hasil, audit, db);
-    await pangkasRiwayat(50, db);
-    return Response.json({ hasil, audit, perhitunganId });
+    const tersimpan = await simpanStateTerversi(
+      state,
+      hasil,
+      audit,
+      versiHeader.versi,
+      db,
+    );
+    if (tersimpan.konflik) {
+      return Response.json(
+        {
+          error: {
+            kode: "KONFLIK",
+            pesan:
+              "Data telah diubah di tab atau perangkat lain. Muat ulang halaman.",
+          },
+          versi: tersimpan.versi,
+        },
+        { status: 409 },
+      );
+    }
+    return Response.json({
+      hasil,
+      audit,
+      perhitunganId: tersimpan.perhitunganId,
+      versi: tersimpan.versi,
+    });
   } catch (error) {
     console.error("PUT /api/state gagal:", error);
     return Response.json(

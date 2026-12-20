@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ambilAuthSecret,
   buatToken,
   cekKredensial,
+  passwordAdminValid,
   SESSION_MAX_AGE,
   verifikasiToken,
 } from "@/lib/auth";
@@ -101,5 +103,53 @@ describe("cekKredensial", () => {
     vi.stubEnv("ADMIN_PASSWORD", "s3cret");
 
     expect(cekKredensial({ username: "admin", password: "s3cret" })).toBe(true);
+  });
+
+  it("menolak password env pendek saat production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ADMIN_USERNAME", "admin");
+    vi.stubEnv("ADMIN_PASSWORD", "admin");
+
+    expect(cekKredensial({ username: "admin", password: "admin" })).toBe(false);
+  });
+});
+
+describe("konfigurasi autentikasi", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("menolak AUTH_SECRET kosong, pendek, atau placeholder contoh", () => {
+    vi.stubEnv("AUTH_SECRET", "");
+    expect(ambilAuthSecret()).toBeNull();
+
+    vi.stubEnv("AUTH_SECRET", "pendek");
+    expect(ambilAuthSecret()).toBeNull();
+
+    vi.stubEnv("AUTH_SECRET", "ganti-dengan-string-acak-panjang");
+    expect(ambilAuthSecret()).toBeNull();
+  });
+
+  it("menerima AUTH_SECRET acak minimal 32 karakter", () => {
+    const secret = "0123456789abcdef0123456789abcdef";
+    vi.stubEnv("AUTH_SECRET", secret);
+
+    expect(ambilAuthSecret()).toBe(secret);
+  });
+
+  it("menolak ADMIN_PASSWORD kosong atau pendek di production, tetapi boleh saat development", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ADMIN_PASSWORD", "");
+    expect(passwordAdminValid()).toBe(false);
+
+    vi.stubEnv("ADMIN_PASSWORD", "s3cret");
+    expect(passwordAdminValid()).toBe(false);
+
+    vi.stubEnv("ADMIN_PASSWORD", "password-panjang");
+    expect(passwordAdminValid()).toBe(true);
+
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("ADMIN_PASSWORD", "admin");
+    expect(passwordAdminValid()).toBe(true);
   });
 });

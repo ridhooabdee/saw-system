@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const PESAN_KREDENSIAL_SALAH =
-  "Username atau password salah. Gunakan admin / admin.";
+const PESAN_KREDENSIAL_SALAH = "Username atau password salah.";
+const TAMPILKAN_DEMO = process.env.NODE_ENV !== "production";
 
 export function LoginForm() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("admin");
+  const [username, setUsername] = useState(TAMPILKAN_DEMO ? "admin" : "");
+  const [password, setPassword] = useState(TAMPILKAN_DEMO ? "admin" : "");
   const [error, setError] = useState<string | null>(null);
   const [memproses, setMemproses] = useState(false);
 
@@ -86,22 +86,24 @@ export function LoginForm() {
             </p>
           </div>
 
-          <div className="mb-5 rounded-lg bg-primary/15 border border-primary-soft/30 p-3.5 flex items-start gap-2.5 text-body-sm text-on-primary-container">
-            <i className="fa-solid fa-circle-info text-primary-soft mt-0.5"></i>
-            <div>
-              <p className="font-semibold text-white">Akun Demo:</p>
-              <p className="text-on-surface-variant mt-0.5">
-                Username:{" "}
-                <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
-                  admin
-                </code>
-                &nbsp;•&nbsp; Password:{" "}
-                <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
-                  admin
-                </code>
-              </p>
+          {TAMPILKAN_DEMO && (
+            <div className="mb-5 rounded-lg bg-primary/15 border border-primary-soft/30 p-3.5 flex items-start gap-2.5 text-body-sm text-on-primary-container">
+              <i className="fa-solid fa-circle-info text-primary-soft mt-0.5"></i>
+              <div>
+                <p className="font-semibold text-white">Akun Demo:</p>
+                <p className="text-on-surface-variant mt-0.5">
+                  Username:{" "}
+                  <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
+                    admin
+                  </code>
+                  &nbsp;•&nbsp; Password:{" "}
+                  <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
+                    admin
+                  </code>
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           {error && (
             <div
@@ -137,6 +139,8 @@ export function LoginForm() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "loginError" : undefined}
                   className="w-full bg-surface-container-high border border-outline focus:border-primary-soft focus:ring-2 focus:ring-primary/30 rounded-md pl-10 pr-4 py-3 text-body-md text-white placeholder-on-surface-variant outline-none transition-all"
                 />
               </div>
@@ -159,6 +163,8 @@ export function LoginForm() {
                   placeholder="Masukkan password"
                   required
                   autoComplete="current-password"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "loginError" : undefined}
                   className="w-full bg-surface-container-high border border-outline focus:border-primary-soft focus:ring-2 focus:ring-primary/30 rounded-md pl-10 pr-4 py-3 text-body-md text-white placeholder-on-surface-variant outline-none transition-all"
                 />
               </div>
