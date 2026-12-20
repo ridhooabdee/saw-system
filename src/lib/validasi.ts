@@ -14,6 +14,18 @@ export const skemaAlternatif = z.object({
   nilai: z.record(z.string(), z.number()),
 });
 
+export const skemaKriteriaBaru = skemaKriteria.omit({ id: true });
+export const skemaKriteriaUbah = skemaKriteriaBaru.partial();
+export const skemaAlternatifBaru = skemaAlternatif.pick({ nama: true });
+export const skemaAlternatifUbah = skemaAlternatifBaru.partial();
+export const skemaNilaiMasuk = z.object({
+  alternatifId: z.uuid(),
+  nilai: z.record(z.string(), z.number()),
+});
+export const skemaHitungSAW = z.object({
+  simpan: z.boolean().optional(),
+});
+
 export const skemaState = z
   .object({
     kriteria: z.array(skemaKriteria).max(100),

@@ -1,5 +1,5 @@
 import type { BatchItem } from "drizzle-orm/batch";
-import { asc, desc, eq, notInArray } from "drizzle-orm";
+import { asc, desc, eq, max, notInArray } from "drizzle-orm";
 import type { HasilAudit } from "@/lib/audit";
 import type { AlternatifInput, HasilSAW, KriteriaInput, TipeKriteria } from "@/lib/saw";
 import { getDb, type Db } from "./client";
@@ -42,6 +42,13 @@ export interface DetailPerhitungan {
 export interface HasilPerhitunganLengkap {
   ringkasan: RingkasanPerhitungan;
   detail: DetailPerhitungan[];
+}
+
+export interface KriteriaBaru {
+  kode: string;
+  nama: string;
+  bobot: number;
+  tipe: TipeKriteria;
 }
 
 async function jalankanBatch(db: Db, queries: Query[]): Promise<void> {
@@ -144,6 +151,206 @@ export async function kosongkanData(db: Db = getDb()): Promise<void> {
     db.delete(alternatif),
     db.delete(kriteria),
   ]);
+}
+
+export async function tambahKriteria(
+  input: KriteriaBaru,
+  db: Db = getDb(),
+): Promise<KriteriaInput> {
+  const id = crypto.randomUUID();
+  const [stat] = await db
+    .select({ urutan: max(kriteria.urutan) })
+    .from(kriteria);
+  const urutan = (stat?.urutan ?? -1) + 1;
+  const semuaAlternatif = await db
+    .select({ id: alternatif.id })
+    .from(alternatif);
+
+  const queries: Query[] = [
+    db.insert(kriteria).values({ id, ...input, urutan }),
+  ];
+  if (semuaAlternatif.length > 0) {
+    queries.push(
+      db.insert(nilai).values(
+        semuaAlternatif.map((a) => ({
+          alternatifId: a.id,
+          kriteriaId: id,
+          nilai: 1,
+        })),
+      ),
+    );
+  }
+  await jalankanBatch(db, queries);
+
+  return { id, ...input };
+}
+
+export async function ubahKriteria(
+  id: string,
+  input: Partial<KriteriaBaru>,
+  db: Db = getDb(),
+): Promise<KriteriaInput | null> {
+  const [row] = await db
+    .select()
+    .from(kriteria)
+    .where(eq(kriteria.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const patch: Partial<typeof kriteria.$inferInsert> = {};
+  if (input.kode !== undefined) patch.kode = input.kode;
+  if (input.nama !== undefined) patch.nama = input.nama;
+  if (input.bobot !== undefined) patch.bobot = input.bobot;
+  if (input.tipe !== undefined) patch.tipe = input.tipe;
+
+  if (Object.keys(patch).length > 0) {
+    await db.update(kriteria).set(patch).where(eq(kriteria.id, id));
+  }
+
+  return {
+    id: row.id,
+    kode: patch.kode ?? row.kode,
+    nama: patch.nama ?? row.nama,
+    bobot: patch.bobot ?? row.bobot,
+    tipe: (patch.tipe ?? row.tipe) as TipeKriteria,
+  };
+}
+
+export async function hapusKriteria(
+  id: string,
+  db: Db = getDb(),
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: kriteria.id })
+    .from(kriteria)
+    .where(eq(kriteria.id, id))
+    .limit(1);
+  if (!row) return false;
+
+  await jalankanBatch(db, [
+    db.delete(nilai).where(eq(nilai.kriteriaId, id)),
+    db.delete(kriteria).where(eq(kriteria.id, id)),
+  ]);
+  return true;
+}
+
+export async function tambahAlternatif(
+  input: { nama: string },
+  db: Db = getDb(),
+): Promise<AlternatifInput> {
+  const id = crypto.randomUUID();
+  const [stat] = await db
+    .select({ urutan: max(alternatif.urutan) })
+    .from(alternatif);
+  const urutan = (stat?.urutan ?? -1) + 1;
+  const barisKriteria = await db
+    .select({ id: kriteria.id })
+    .from(kriteria)
+    .orderBy(asc(kriteria.urutan));
+
+  const queries: Query[] = [
+    db
+      .insert(alternatif)
+      .values({ id, nama: input.nama, deskripsi: null, urutan }),
+  ];
+  if (barisKriteria.length > 0) {
+    queries.push(
+      db.insert(nilai).values(
+        barisKriteria.map((k) => ({
+          alternatifId: id,
+          kriteriaId: k.id,
+          nilai: 1,
+        })),
+      ),
+    );
+  }
+  await jalankanBatch(db, queries);
+
+  return {
+    id,
+    nama: input.nama,
+    nilai: Object.fromEntries(barisKriteria.map((k) => [k.id, 1])),
+  };
+}
+
+export async function ubahAlternatif(
+  id: string,
+  input: { nama?: string },
+  db: Db = getDb(),
+): Promise<AlternatifInput | null> {
+  const [row] = await db
+    .select()
+    .from(alternatif)
+    .where(eq(alternatif.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const nama = input.nama ?? row.nama;
+  if (input.nama !== undefined) {
+    await db.update(alternatif).set({ nama }).where(eq(alternatif.id, id));
+  }
+
+  const barisNilai = await db
+    .select()
+    .from(nilai)
+    .where(eq(nilai.alternatifId, id));
+
+  return {
+    id: row.id,
+    nama,
+    nilai: Object.fromEntries(
+      barisNilai.map((n) => [n.kriteriaId, n.nilai]),
+    ),
+  };
+}
+
+export async function hapusAlternatif(
+  id: string,
+  db: Db = getDb(),
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: alternatif.id })
+    .from(alternatif)
+    .where(eq(alternatif.id, id))
+    .limit(1);
+  if (!row) return false;
+
+  await jalankanBatch(db, [
+    db.delete(nilai).where(eq(nilai.alternatifId, id)),
+    db.delete(alternatif).where(eq(alternatif.id, id)),
+  ]);
+  return true;
+}
+
+export async function gantiNilaiAlternatif(
+  alternatifId: string,
+  nilaiBaru: Record<string, number>,
+  db: Db = getDb(),
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: alternatif.id })
+    .from(alternatif)
+    .where(eq(alternatif.id, alternatifId))
+    .limit(1);
+  if (!row) return false;
+
+  const entries = Object.entries(nilaiBaru);
+  const queries: Query[] = [
+    db.delete(nilai).where(eq(nilai.alternatifId, alternatifId)),
+  ];
+  if (entries.length > 0) {
+    queries.push(
+      db.insert(nilai).values(
+        entries.map(([kriteriaId, value]) => ({
+          alternatifId,
+          kriteriaId,
+          nilai: value,
+        })),
+      ),
+    );
+  }
+  await jalankanBatch(db, queries);
+  return true;
 }
 
 export async function simpanPerhitungan(
