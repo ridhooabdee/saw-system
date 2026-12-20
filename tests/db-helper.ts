@@ -10,7 +10,7 @@ export interface DbUji {
   client: Client;
   path: string;
   url: string;
-  tutup: () => void;
+  tutup: () => Promise<void>;
 }
 
 export async function buatDbUji(): Promise<DbUji> {
@@ -40,21 +40,17 @@ export async function buatDbUji(): Promise<DbUji> {
     client,
     path,
     url,
-    tutup: () => {
+    tutup: async () => {
       try {
         client.close();
       } catch {
         // Abaikan bila klien sudah tertutup.
       }
       try {
-        rmSync(dir, {
-          recursive: true,
-          force: true,
-          maxRetries: 10,
-          retryDelay: 100,
-        });
+        rmSync(dir, { recursive: true, force: true });
       } catch {
-        // Windows kadang menahan file sementara sebentar; biarkan OS membersihkannya.
+        // Di worker Vitest Windows, handle file kadang baru dilepas saat proses selesai.
+        // Biarkan OS membersihkan direktori sementara.
       }
     },
   };
