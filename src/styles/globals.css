@@ -1,0 +1,242 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/forms";
+
+@theme {
+  --color-primary: #261FB3;
+  --color-on-primary: #FFFFFF;
+  --color-primary-soft: #8283FF;
+  --color-primary-container: #1500A8;
+  --color-on-primary-container: #E1DFFF;
+  --color-secondary: #4B4BD4;
+  --color-on-secondary: #FFFFFF;
+  --color-surface: #09090B;
+  --color-on-surface: #F4F4F7;
+  --color-surface-container-low: #0E0E12;
+  --color-surface-container: #141418;
+  --color-surface-container-high: #1C1C22;
+  --color-on-surface-variant: #908FA0;
+  --color-outline: #272730;
+  --color-outline-variant: #1E1E26;
+  --color-success: #10B981;
+  --color-on-success: #052E16;
+  --color-warning: #F59E0B;
+  --color-on-warning: #271400;
+  --color-error: #F43F5E;
+  --color-on-error: #1E1E1E;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 24px;
+
+  --text-display-lg: 48px;
+  --text-display-lg--line-height: 56px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 800;
+
+  --text-display-lg-mobile: 30px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--font-weight: 800;
+
+  --text-headline-lg: 28px;
+  --text-headline-lg--line-height: 36px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 28px;
+  --text-headline-md--letter-spacing: 0px;
+  --text-headline-md--font-weight: 700;
+
+  --text-title-md: 16px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--letter-spacing: 0px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--letter-spacing: 0px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0px;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.5px;
+  --text-label-sm--font-weight: 600;
+
+  --text-mono-md: 14px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-md--letter-spacing: 0px;
+  --text-mono-md--font-weight: 600;
+}
+
+@theme inline {
+  --font-display: var(--font-plus-jakarta), sans-serif;
+  --font-headline: var(--font-plus-jakarta), sans-serif;
+  --font-title: var(--font-plus-jakarta), sans-serif;
+  --font-body: var(--font-geist), sans-serif;
+  --font-label: var(--font-geist), sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+}
+
+[hidden] {
+  display: none !important;
+}
+body {
+  background-color: #09090b;
+  color: #f4f4f7;
+  font-family: var(--font-geist), sans-serif;
+}
+/* Custom Dark Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+::-webkit-scrollbar-thumb {
+  background: #272730;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a3a48;
+}
+
+/* Transitions */
+.view-fade {
+  animation: fadeIn 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 1;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Obsidian Sidebar & #261FB3 Reference Glow */
+.sidebar-obsidian {
+  background: #0e0e12;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+.nav-item {
+  position: relative;
+  border: 1px solid transparent;
+  transition: all 0.15s ease-out;
+  color: #908fa0;
+}
+.nav-item:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4f4f7;
+}
+.nav-item.active {
+  background: linear-gradient(
+    90deg,
+    rgba(38, 31, 179, 0.36) 0%,
+    rgba(38, 31, 179, 0.08) 70%,
+    rgba(20, 20, 24, 0) 100%
+  );
+  border: 1px solid rgba(130, 131, 255, 0.28);
+  color: #ffffff;
+  box-shadow:
+    inset 3px 0 0 #261fb3,
+    0 4px 20px -4px rgba(38, 31, 179, 0.35);
+}
+
+/* Ambient Indigo Glow Streaks (Refined from reference image) */
+.ambient-indigo-glow {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(38, 31, 179, 0.34) 0%,
+      rgba(130, 131, 255, 0.14) 18%,
+      transparent 48%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(38, 31, 179, 0.12) 0px,
+      rgba(38, 31, 179, 0.12) 28px,
+      transparent 28px,
+      transparent 58px
+    ),
+    radial-gradient(
+      ellipse at top left,
+      rgba(38, 31, 179, 0.32) 0%,
+      rgba(38, 31, 179, 0.08) 45%,
+      transparent 75%
+    );
+  mask-image: radial-gradient(ellipse at top left, black 0%, transparent 75%);
+  -webkit-mask-image: radial-gradient(
+    ellipse at top left,
+    black 0%,
+    transparent 75%
+  );
+}
+.card-obsidian {
+  background: #141418;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.card-obsidian-accent {
+  background: linear-gradient(135deg, rgba(38, 31, 179, 0.24) 0%, #141418 65%);
+  border: 1px solid rgba(130, 131, 255, 0.32);
+  box-shadow: 0 12px 32px -12px rgba(38, 31, 179, 0.45);
+}
+.btn-indigo {
+  background: linear-gradient(135deg, #261fb3 0%, #3e37d8 100%);
+  box-shadow: 0 6px 20px -4px rgba(38, 31, 179, 0.6);
+  transition: all 0.15s ease-out;
+}
+.btn-indigo:hover {
+  background: linear-gradient(135deg, #322bc9 0%, #4e48e8 100%);
+  box-shadow: 0 8px 24px -4px rgba(38, 31, 179, 0.75);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Subtle hero dot grid */
+.hero-grid {
+  background-image: radial-gradient(
+    rgba(130, 131, 255, 0.14) 1px,
+    transparent 1px
+  );
+  background-size: 28px 28px;
+}
+/* Hide number input arrows for cleaner matrix editing */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+select option {
+  background-color: #141418;
+  color: #f4f4f7;
+}
