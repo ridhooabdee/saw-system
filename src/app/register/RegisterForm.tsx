@@ -24,10 +24,11 @@ export function RegisterForm({
   const [tampilKonfirmasi, setTampilKonfirmasi] = useState(false);
   const [error, setError] = useState<string | null>(errorAwal);
   const [memproses, setMemproses] = useState(false);
+  const [memprosesGoogle, setMemprosesGoogle] = useState(false);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (memproses) return;
+    if (memproses || memprosesGoogle) return;
 
     const namaPengguna = username.trim();
     const emailBersih = email.trim();
@@ -68,18 +69,23 @@ export function RegisterForm({
   }
 
   async function daftarGoogle() {
+    if (memproses || memprosesGoogle) return;
     setError(null);
-    setMemproses(true);
+    setMemprosesGoogle(true);
     try {
-      await authClient.signIn.social({
+      const hasil = await authClient.signIn.social({
         provider: "google",
         callbackURL: "/app",
         errorCallbackURL: "/register",
         requestSignUp: true,
       });
+      if (hasil?.error) {
+        setError(pesanGalatAuth(hasil.error));
+        setMemprosesGoogle(false);
+      }
     } catch {
       setError("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
-      setMemproses(false);
+      setMemprosesGoogle(false);
     }
   }
 
@@ -268,7 +274,7 @@ export function RegisterForm({
 
             <button
               type="submit"
-              disabled={memproses}
+              disabled={memproses || memprosesGoogle}
               aria-busy={memproses}
               className="w-full py-3 rounded-full btn-indigo text-on-primary font-semibold text-label-lg mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >
@@ -288,11 +294,14 @@ export function RegisterForm({
               <button
                 type="button"
                 onClick={daftarGoogle}
-                disabled={memproses}
+                disabled={memproses || memprosesGoogle}
+                aria-busy={memprosesGoogle}
                 className="w-full py-3 rounded-full border border-outline bg-surface-container-high text-white font-semibold text-label-lg hover:border-primary-soft transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 <i className="fa-brands fa-google"></i>
-                <span>Daftar dengan Google</span>
+                <span>
+                  {memprosesGoogle ? "Mengalihkan..." : "Daftar dengan Google"}
+                </span>
               </button>
             </>
           )}

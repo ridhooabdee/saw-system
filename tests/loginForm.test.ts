@@ -251,4 +251,38 @@ describe("LoginForm", () => {
     );
     expect(tombolGoogle).toBeUndefined();
   });
+
+  it("menampilkan error Google dan memulihkan tombol masuk setelah gagal", async () => {
+    let selesaikan!: (value: unknown) => void;
+    signInSocial.mockReturnValue(
+      new Promise((resolve) => {
+        selesaikan = resolve;
+      }),
+    );
+    const el = await renderLoginForm({ googleAktif: true });
+    const tombolGoogle = Array.from(el.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Google"),
+    )!;
+
+    await act(async () => {
+      tombolGoogle.click();
+    });
+    expect(tombolGoogle.disabled).toBe(true);
+    expect(tombolGoogle.textContent).toContain("Mengalihkan...");
+    expect(el.querySelector('button[type="submit"]')?.textContent).toContain(
+      "Masuk ke Dashboard",
+    );
+
+    await act(async () => {
+      selesaikan({ data: null, error: { code: "TOO_MANY_REQUESTS", status: 429 } });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      "Terlalu banyak percobaan",
+    );
+    expect(tombolGoogle.disabled).toBe(false);
+    expect(tombolGoogle.textContent).toContain("Masuk dengan Google");
+  });
 });

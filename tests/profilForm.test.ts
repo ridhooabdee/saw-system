@@ -389,4 +389,22 @@ describe("ProfilForm", () => {
       callbackURL: "/app/profil",
     });
   });
+
+  it("menampilkan error tautkan Google dari linkSocial dan memulihkan tombol", async () => {
+    linkSocial.mockResolvedValue({
+      data: null,
+      error: { code: "TOO_MANY_REQUESTS", status: 429 },
+    });
+    const el = await renderProfil({
+      googleAktif: true,
+      googleTertaut: false,
+    });
+
+    await klik(cariTombol(el, "Tautkan Akun Google"));
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      "Terlalu banyak percobaan",
+    );
+    expect(cariTombol(el, "Tautkan Akun Google")?.disabled).toBe(false);
+  });
 });

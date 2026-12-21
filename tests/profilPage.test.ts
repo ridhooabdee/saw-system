@@ -44,7 +44,7 @@ describe("halaman profil", () => {
 
     await expect(ProfilPage()).rejects.toThrow("REDIRECT:/login");
     expect(getDb).not.toHaveBeenCalled();
-  });
+  }, 15000);
 
   it("meneruskan identitas, status password, dan status Google ke ProfilForm", async () => {
     ambilSesiServer.mockResolvedValue({

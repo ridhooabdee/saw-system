@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { pesanGalatAuth } from "@/lib/pesanAuth";
 import { useToast } from "@/components/app/Toast";
 
 interface ProfilFormProps {
@@ -176,10 +177,13 @@ export function ProfilForm({
     setGalatGoogle(null);
     setSibukGoogle(true);
     try {
-      await authClient.linkSocial({
+      const hasil = await authClient.linkSocial({
         provider: "google",
         callbackURL: "/app/profil",
       });
+      if (hasil?.error) {
+        setGalatGoogle(pesanGalatAuth(hasil.error));
+      }
     } catch {
       setGalatGoogle(
         "Tidak dapat terhubung ke server. Periksa koneksi Anda.",
