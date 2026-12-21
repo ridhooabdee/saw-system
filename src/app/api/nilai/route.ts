@@ -1,11 +1,15 @@
 import { getDb } from "@/db/client";
 import { bacaState, gantiNilaiAlternatif } from "@/db/queries";
+import { aksesTulis } from "@/lib/akses";
 import { bacaJson, galat } from "@/lib/api";
 import { skemaNilaiMasuk } from "@/lib/validasi";
 
 export const runtime = "nodejs";
 
 export async function PUT(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const body = await bacaJson(req);
   if (!body.ok) return body.response;
 
@@ -16,7 +20,7 @@ export async function PUT(req: Request) {
 
   try {
     const db = getDb();
-    const state = await bacaState(db);
+    const state = await bacaState(akses.projectId, db);
     const alternatif = state.alternatif.find(
       (a) => a.id === parsed.data.alternatifId,
     );
@@ -44,7 +48,12 @@ export async function PUT(req: Request) {
       ]);
     }
 
-    await gantiNilaiAlternatif(alternatif.id, parsed.data.nilai, db);
+    await gantiNilaiAlternatif(
+      akses.projectId,
+      alternatif.id,
+      parsed.data.nilai,
+      db,
+    );
     return Response.json({ ok: true });
   } catch (error) {
     console.error("PUT /api/nilai gagal:", error);

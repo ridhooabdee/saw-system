@@ -47,10 +47,12 @@ interface DataContextValue {
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({
+  projectId,
   initialState,
   initialVersi,
   children,
 }: {
+  projectId: string;
   initialState: StateData;
   initialVersi: number;
   children: React.ReactNode;
@@ -66,6 +68,7 @@ export function DataProvider({
     sinkronRef.current = new SinkronState({
       ambilState: () => stateRef.current,
       versiAwal: initialVersi,
+      projectId,
       onStatus: (status) => setStatusSimpan(status),
       onToast: (pesan, error) => showToast(pesan, error),
       onSesiBerakhir: () => {

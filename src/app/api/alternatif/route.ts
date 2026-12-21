@@ -1,13 +1,17 @@
 import { getDb } from "@/db/client";
 import { bacaState, tambahAlternatif } from "@/db/queries";
+import { aksesBaca, aksesTulis } from "@/lib/akses";
 import { bacaJson, galat } from "@/lib/api";
 import { skemaAlternatifBaru } from "@/lib/validasi";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const akses = await aksesBaca(req);
+  if (!akses.ok) return akses.response;
+
   try {
-    const state = await bacaState(getDb());
+    const state = await bacaState(akses.projectId, getDb());
     return Response.json({ alternatif: state.alternatif });
   } catch (error) {
     console.error("GET /api/alternatif gagal:", error);
@@ -16,6 +20,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const body = await bacaJson(req);
   if (!body.ok) return body.response;
 
@@ -25,7 +32,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const alternatif = await tambahAlternatif(parsed.data, getDb());
+    const alternatif = await tambahAlternatif(
+      akses.projectId,
+      parsed.data,
+      getDb(),
+    );
     return Response.json({ alternatif }, { status: 201 });
   } catch (error) {
     console.error("POST /api/alternatif gagal:", error);

@@ -15,6 +15,13 @@
       "when": 1797781362461,
       "tag": "0001_sticky_scream",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797798744206,
+      "tag": "0002_multi_user_proyek",
+      "breakpoints": true
     }
   ]
 }

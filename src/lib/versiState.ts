@@ -1,4 +1,5 @@
 export const HEADER_VERSI_STATE = "x-state-version";
+export const HEADER_PROYEK = "x-project-id";
 
 export function bacaVersiDariHeader(
   req: Request,

@@ -35,14 +35,14 @@ export function LandingPage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high border border-outline text-on-surface text-label-lg transition-colors"
             >
               <i className="fa-solid fa-shield-halved text-xs text-primary-soft"></i>
-              <span>Halaman Login</span>
+              <span>Login</span>
             </Link>
             <Link
-              href="/app"
+              href="/register"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full btn-indigo text-on-primary text-label-lg"
             >
               <i className="fa-solid fa-right-to-bracket text-xs"></i>
-              <span>Masuk</span>
+              <span>Daftar</span>
             </Link>
           </div>
         </div>
@@ -71,7 +71,7 @@ export function LandingPage() {
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
-                  href="/app"
+                  href="/register"
                   className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full btn-indigo text-on-primary font-semibold text-sm sm:text-base transform hover:-translate-y-0.5"
                 >
                   <span>Mulai Sekarang</span>
@@ -123,60 +123,60 @@ export function LandingPage() {
                     <div className="w-2.5 h-2.5 rounded-full bg-success"></div>
                   </div>
                   <span className="text-body-sm font-mono text-on-surface-variant">
-                    saw_calculator.app
+                    alur_kerja_saw
                   </span>
                 </div>
                 <div className="space-y-2">
                   <p className="text-label-sm uppercase tracking-wider text-primary-soft">
-                    Contoh Kasus Bawaan
+                    Alur Kerja SAW
                   </p>
                   <h3 className="font-display font-bold text-headline-md text-white">
-                    Beasiswa 1000 Anak Negeri
+                    Dari Kriteria ke Peringkat
                   </h3>
                   <p className="text-body-sm text-on-surface-variant leading-relaxed">
-                    Dilengkapi data awal 8 kriteria &amp; 5 alternatif yang bisa
-                    langsung Anda ubah, tambah, hapus, atau reset kapan saja.
+                    Data dimulai kosong. Anda menentukan kriteria, bobot, dan
+                    alternatif sendiri di setiap proyek.
                   </p>
                 </div>
                 <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between bg-primary/15 px-4 py-3 rounded-lg border border-primary-soft/40">
-                    <div className="flex items-center gap-3">
-                      <span className="w-7 h-7 rounded-md bg-primary text-white font-bold text-xs flex items-center justify-center">
-                        #1
-                      </span>
-                      <span className="font-semibold text-sm text-white">
-                        Alternatif A2
-                      </span>
-                    </div>
-                    <span className="font-mono font-bold text-sm text-primary-soft tabular-nums">
-                      Vi = 0.6833
+                  <div className="flex items-center gap-3 bg-primary/15 px-4 py-3 rounded-lg border border-primary-soft/40">
+                    <span className="w-7 h-7 rounded-md bg-primary text-white font-bold text-xs flex items-center justify-center">
+                      01
                     </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-white">
+                        Kriteria &amp; Bobot (W)
+                      </p>
+                      <p className="text-body-sm text-on-surface-variant">
+                        Tentukan kriteria dan persentase bobot
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between bg-surface-container-high px-4 py-3 rounded-lg border border-outline">
-                    <div className="flex items-center gap-3">
-                      <span className="w-7 h-7 rounded-md bg-surface-container text-on-surface-variant font-bold text-xs flex items-center justify-center">
-                        #2
-                      </span>
-                      <span className="font-semibold text-sm text-on-surface">
-                        Alternatif A5
-                      </span>
-                    </div>
-                    <span className="font-mono font-semibold text-sm text-on-surface-variant tabular-nums">
-                      Vi = 0.6642
+                  <div className="flex items-center gap-3 bg-surface-container-high px-4 py-3 rounded-lg border border-outline">
+                    <span className="w-7 h-7 rounded-md bg-surface-container text-on-surface-variant font-bold text-xs flex items-center justify-center">
+                      02
                     </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-on-surface">
+                        Matriks Keputusan (X)
+                      </p>
+                      <p className="text-body-sm text-on-surface-variant">
+                        Isi skor setiap alternatif per kriteria
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between bg-surface-container-high px-4 py-3 rounded-lg border border-outline">
-                    <div className="flex items-center gap-3">
-                      <span className="w-7 h-7 rounded-md bg-surface-container text-on-surface-variant font-bold text-xs flex items-center justify-center">
-                        #3
-                      </span>
-                      <span className="font-semibold text-sm text-on-surface">
-                        Alternatif A1
-                      </span>
-                    </div>
-                    <span className="font-mono font-semibold text-sm text-on-surface-variant tabular-nums">
-                      Vi = 0.6183
+                  <div className="flex items-center gap-3 bg-surface-container-high px-4 py-3 rounded-lg border border-outline">
+                    <span className="w-7 h-7 rounded-md bg-surface-container text-on-surface-variant font-bold text-xs flex items-center justify-center">
+                      03
                     </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-on-surface">
+                        Normalisasi (R) &amp; Vi
+                      </p>
+                      <p className="text-body-sm text-on-surface-variant">
+                        Hitung nilai preferensi dan peringkat otomatis
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

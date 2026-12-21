@@ -1,127 +1,212 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as login } from "@/app/api/auth/login/route";
-import { resetBatasLogin } from "@/lib/batasLogin";
+import { GET as authGet, POST as authPost } from "@/app/api/auth/[...all]/route";
+import { account, user } from "@/db/schema";
+import { buatDbUji, type DbUji } from "./db-helper";
+import { ambilCookieSesi } from "./auth-helper";
 
-const SECRET = "0123456789abcdef0123456789abcdef";
-const PASSWORD = "password-panjang";
+const RAHASIA = "rahasia-uji-route-auth-yang-cukup-panjang-123456";
+const ADMIN_EMAIL = "admin@uji.local";
+const ADMIN_PASSWORD = "rahasia-admin-123";
 
-function req(body: unknown, ip = "10.0.0.1"): Request {
-  return new Request("http://localhost/api/auth/login", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-forwarded-for": ip,
-    },
-    body: JSON.stringify(body),
-  });
+function authReq(
+  path: string,
+  options?: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  },
+): Request {
+  const method = options?.method ?? (options?.body !== undefined ? "POST" : "GET");
+  const headers: Record<string, string> = {
+    origin: "http://localhost:3000",
+    "x-forwarded-for": "127.0.0.1",
+    ...options?.headers,
+  };
+  const init: RequestInit = { method, headers };
+  if (options?.body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(options.body);
+  }
+  return new Request(`http://localhost:3000/api/auth${path}`, init);
 }
 
-describe("POST /api/auth/login", () => {
-  beforeEach(() => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
-    vi.stubEnv("ADMIN_USERNAME", "admin");
-    vi.stubEnv("ADMIN_PASSWORD", PASSWORD);
+describe("route /api/auth/[...all]", () => {
+  let h: DbUji;
+
+  beforeEach(async () => {
+    h = await buatDbUji();
     vi.stubEnv("NODE_ENV", "test");
-    resetBatasLogin();
+    vi.stubEnv("TURSO_DATABASE_URL", h.url);
+    vi.stubEnv("AUTH_SECRET", RAHASIA);
+    vi.stubEnv("BETTER_AUTH_RATE_LIMIT", "0");
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
+    vi.stubEnv("ADMIN_EMAIL", ADMIN_EMAIL);
+    vi.stubEnv("ADMIN_PASSWORD", ADMIN_PASSWORD);
+    vi.stubEnv("ADMIN_USERNAME", "admin");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    resetBatasLogin();
+    await h.tutup();
   });
 
-  it("menolak AUTH_SECRET kosong, pendek, atau placeholder dengan 500", async () => {
-    for (const secret of ["", "pendek", "ganti-dengan-string-acak-panjang"]) {
-      vi.stubEnv("AUTH_SECRET", secret);
-      const res = await login(req({ username: "admin", password: PASSWORD }));
-      expect(res.status, secret).toBe(500);
-      expect((await res.json()).error.kode).toBe("KONFIGURASI");
-    }
-  });
-
-  it("menolak ADMIN_PASSWORD kosong atau pendek di production dengan 500", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    for (const pass of ["", "admin", "s3cret"]) {
-      vi.stubEnv("ADMIN_PASSWORD", pass);
-      const res = await login(req({ username: "admin", password: "apa-saja" }));
-      expect(res.status, pass).toBe(500);
-      expect((await res.json()).error.kode).toBe("KONFIGURASI");
-    }
-  });
-
-  it("mengembalikan 401 generik untuk kredensial salah", async () => {
-    const res = await login(req({ username: "admin", password: "salah" }));
-    expect(res.status).toBe(401);
-    const body = await res.json();
-    expect(body.error.kode).toBe("KREDENSIAL_SALAH");
-    expect(body.error.pesan).toBe("Username atau password salah.");
-  });
-
-  it("mengembalikan 200 dan cookie sesi httpOnly SameSite=Lax", async () => {
-    const res = await login(req({ username: "admin", password: PASSWORD }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ username: "admin" });
-
-    const cookie = res.headers.get("set-cookie") ?? "";
-    expect(cookie).toContain("spk_session=");
-    expect(cookie.toLowerCase()).toContain("httponly");
-    expect(cookie.toLowerCase()).toContain("samesite=lax");
-    expect(cookie).toContain("Path=/");
-    expect(cookie).toContain("Max-Age=604800");
-    expect(cookie.toLowerCase()).not.toContain("secure");
-  });
-
-  it("menandai cookie Secure di production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    const res = await login(req({ username: "admin", password: PASSWORD }));
-    expect(res.status).toBe(200);
-    expect((res.headers.get("set-cookie") ?? "").toLowerCase()).toContain("secure");
-  });
-
-  it("membatasi 5 percobaan gagal per IP lalu 429 dengan Retry-After", async () => {
-    const ip = "10.0.0.2";
-    for (let i = 0; i < 5; i++) {
-      const res = await login(req({ username: "admin", password: "salah" }, ip));
-      expect(res.status).toBe(401);
-    }
-
-    const ke6 = await login(req({ username: "admin", password: PASSWORD }, ip));
-    expect(ke6.status).toBe(429);
-    expect(Number(ke6.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect((await ke6.json()).error.kode).toBe("TERLALU_BANYAK");
-
-    const ipLain = await login(
-      req({ username: "admin", password: PASSWORD }, "10.0.0.3"),
-    );
-    expect(ipLain.status).toBe(200);
-  });
-
-  it("mereset hitungan percobaan gagal setelah login berhasil", async () => {
-    const ip = "10.0.0.4";
-    for (let i = 0; i < 4; i++) {
-      expect((await login(req({ username: "admin", password: "salah" }, ip))).status).toBe(401);
-    }
-    expect((await login(req({ username: "admin", password: PASSWORD }, ip))).status).toBe(200);
-
-    for (let i = 0; i < 5; i++) {
-      expect((await login(req({ username: "admin", password: "salah" }, ip))).status).toBe(401);
-    }
-    expect((await login(req({ username: "admin", password: PASSWORD }, ip))).status).toBe(429);
-  });
-
-  it("menolak body tidak valid dengan 400", async () => {
-    const rusak = await login(
-      new Request("http://localhost/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{bukan json",
+  it("membuat admin secara lazy saat sign-in username pertama lalu mengembalikan cookie sesi", async () => {
+    const res = await authPost(
+      authReq("/sign-in/username", {
+        body: { username: "admin", password: ADMIN_PASSWORD },
       }),
     );
-    expect(rusak.status).toBe(400);
-    expect((await rusak.json()).error.kode).toBe("FORMAT");
+    expect(res.status).toBe(200);
 
-    const kosong = await login(req({ username: " ", password: "" }));
-    expect(kosong.status).toBe(400);
-    expect((await kosong.json()).error.kode).toBe("VALIDASI");
+    const body = await res.json();
+    expect(body.user).toMatchObject({
+      email: ADMIN_EMAIL,
+      username: "admin",
+      displayUsername: "admin",
+    });
+
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("better-auth.session_token=");
+    expect(setCookie.toLowerCase()).toContain("httponly");
+    expect(setCookie.toLowerCase()).toContain("samesite=lax");
+    expect(setCookie).toContain("Path=/");
+    expect(setCookie).toContain("Max-Age=604800");
+    expect(setCookie.toLowerCase()).not.toContain("secure");
+
+    expect(await h.db.select().from(user)).toHaveLength(1);
+    expect(await h.db.select().from(account)).toHaveLength(1);
+
+    const cookie = ambilCookieSesi(res.headers);
+    const sesiRes = await authGet(
+      authReq("/get-session", { headers: { cookie } }),
+    );
+    expect(sesiRes.status).toBe(200);
+    const sesi = await sesiRes.json();
+    expect(sesi.user.email).toBe(ADMIN_EMAIL);
+  });
+
+  it("sign-in email dan username menerima kredensial benar serta menolak yang salah", async () => {
+    await authPost(
+      authReq("/sign-up/email", {
+        body: {
+          name: "Budi",
+          email: "budi@uji.local",
+          password: "password-budi-panjang",
+          username: "Budi_S",
+          displayUsername: "Budi_S",
+        },
+      }),
+    );
+
+    const viaUsername = await authPost(
+      authReq("/sign-in/username", {
+        body: { username: "budi_s", password: "password-budi-panjang" },
+      }),
+    );
+    expect(viaUsername.status).toBe(200);
+    expect((await viaUsername.json()).user.email).toBe("budi@uji.local");
+
+    const viaEmail = await authPost(
+      authReq("/sign-in/email", {
+        body: { email: "budi@uji.local", password: "password-budi-panjang" },
+      }),
+    );
+    expect(viaEmail.status).toBe(200);
+
+    const salah = await authPost(
+      authReq("/sign-in/username", {
+        body: { username: "budi_s", password: "salah-sekali" },
+      }),
+    );
+    expect(salah.status).toBe(401);
+    expect((await salah.json()).code).toBe("INVALID_USERNAME_OR_PASSWORD");
+  });
+
+  it("menolak username duplikat tanpa membedakan huruf besar-kecil", async () => {
+    const pertama = await authPost(
+      authReq("/sign-up/email", {
+        body: {
+          name: "Satu",
+          email: "satu@uji.local",
+          password: "password-satu-panjang",
+          username: "Pengguna",
+          displayUsername: "Pengguna",
+        },
+      }),
+    );
+    expect(pertama.status).toBe(200);
+
+    const kedua = await authPost(
+      authReq("/sign-up/email", {
+        body: {
+          name: "Dua",
+          email: "dua@uji.local",
+          password: "password-dua-panjang",
+          username: "pengguna",
+          displayUsername: "pengguna",
+        },
+      }),
+    );
+    expect(kedua.status).toBe(400);
+    expect((await kedua.json()).code).toBe("USERNAME_IS_ALREADY_TAKEN");
+  });
+
+  it("sign-out menghapus sesi dan mengarahkan cookie kedaluwarsa", async () => {
+    const daftar = await authPost(
+      authReq("/sign-up/email", {
+        body: {
+          name: "Keluar",
+          email: "keluar@uji.local",
+          password: "password-keluar-panjang",
+          username: "keluar",
+          displayUsername: "keluar",
+        },
+      }),
+    );
+    const cookie = ambilCookieSesi(daftar.headers);
+    expect(cookie).toContain("better-auth.session_token=");
+
+    const keluar = await authPost(
+      authReq("/sign-out", { body: {}, headers: { cookie } }),
+    );
+    expect(keluar.status).toBe(200);
+    const setCookie = keluar.headers.get("set-cookie") ?? "";
+    expect(setCookie.toLowerCase()).toContain("max-age=0");
+
+    const sesi = await authGet(
+      authReq("/get-session", { headers: { cookie } }),
+    );
+    expect(await sesi.json()).toBeNull();
+  });
+
+  it("tidak menimpa admin env bila email sudah terdaftar lewat sign-up biasa", async () => {
+    const daftar = await authPost(
+      authReq("/sign-up/email", {
+        body: {
+          name: "Admin Asli",
+          email: ADMIN_EMAIL,
+          password: "password-admin-asli",
+          username: "adminasli",
+          displayUsername: "adminasli",
+        },
+      }),
+    );
+    expect(daftar.status).toBe(200);
+
+    const loginEnv = await authPost(
+      authReq("/sign-in/username", {
+        body: { username: "admin", password: ADMIN_PASSWORD },
+      }),
+    );
+    expect(loginEnv.status).toBe(401);
+
+    const loginAsli = await authPost(
+      authReq("/sign-in/username", {
+        body: { username: "adminasli", password: "password-admin-asli" },
+      }),
+    );
+    expect(loginAsli.status).toBe(200);
+    expect(await h.db.select().from(user)).toHaveLength(1);
   });
 });

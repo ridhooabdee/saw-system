@@ -1,13 +1,17 @@
 import { getDb } from "@/db/client";
 import { bacaState, tambahKriteria } from "@/db/queries";
+import { aksesBaca, aksesTulis } from "@/lib/akses";
 import { bacaJson, galat } from "@/lib/api";
 import { skemaKriteriaBaru } from "@/lib/validasi";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const akses = await aksesBaca(req);
+  if (!akses.ok) return akses.response;
+
   try {
-    const state = await bacaState(getDb());
+    const state = await bacaState(akses.projectId, getDb());
     return Response.json({ kriteria: state.kriteria });
   } catch (error) {
     console.error("GET /api/kriteria gagal:", error);
@@ -16,6 +20,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const body = await bacaJson(req);
   if (!body.ok) return body.response;
 
@@ -25,7 +32,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const kriteria = await tambahKriteria(parsed.data, getDb());
+    const kriteria = await tambahKriteria(
+      akses.projectId,
+      parsed.data,
+      getDb(),
+    );
     return Response.json({ kriteria }, { status: 201 });
   } catch (error) {
     console.error("POST /api/kriteria gagal:", error);

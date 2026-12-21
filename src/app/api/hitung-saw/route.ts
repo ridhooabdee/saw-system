@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
 import { bacaState, pangkasRiwayat, simpanPerhitungan } from "@/db/queries";
+import { aksesTulis } from "@/lib/akses";
 import { auditData } from "@/lib/audit";
 import { galat } from "@/lib/api";
 import { hitungSAW } from "@/lib/saw";
@@ -8,6 +9,9 @@ import { skemaHitungSAW } from "@/lib/validasi";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   let simpan = true;
 
   const teks = await req.text();
@@ -27,7 +31,7 @@ export async function POST(req: Request) {
 
   try {
     const db = getDb();
-    const state = await bacaState(db);
+    const state = await bacaState(akses.projectId, db);
     const hasil = hitungSAW(state.kriteria, state.alternatif);
     const audit = auditData(
       state.kriteria,
@@ -36,8 +40,13 @@ export async function POST(req: Request) {
     );
     let perhitunganId: string | null = null;
     if (simpan) {
-      perhitunganId = await simpanPerhitungan(hasil, audit, db);
-      await pangkasRiwayat(50, db);
+      perhitunganId = await simpanPerhitungan(
+        akses.projectId,
+        hasil,
+        audit,
+        db,
+      );
+      await pangkasRiwayat(akses.projectId, 50, db);
     }
     return Response.json({ hasil, audit, perhitunganId });
   } catch (error) {

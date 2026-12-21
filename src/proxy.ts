@@ -1,16 +1,16 @@
+import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
-import { ambilAuthSecret, SESSION_COOKIE, verifikasiToken } from "@/lib/auth";
-
-const RUTE_PUBLIK = new Set(["/api/auth/login", "/api/auth/logout"]);
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  if (RUTE_PUBLIK.has(pathname)) return NextResponse.next();
 
-  const token = req.cookies.get(SESSION_COOKIE)?.value;
-  const secret = ambilAuthSecret();
-  const sesi = token && secret ? await verifikasiToken(secret, token) : null;
-  if (sesi) return NextResponse.next();
+  // Semua endpoint Better Auth harus bisa diakses tanpa sesi lebih dulu
+  // (sign-in, sign-up, callback OAuth, get-session, dan sign-out).
+  if (pathname === "/api/auth" || pathname.startsWith("/api/auth/")) {
+    return NextResponse.next();
+  }
+
+  if (getSessionCookie(req)) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json(

@@ -1,4 +1,5 @@
 import type { StateData } from "@/db/queries";
+import { HEADER_PROYEK } from "./versiState";
 
 export type StatusSimpan = "idle" | "menyimpan" | "tersimpan" | "gagal";
 
@@ -7,6 +8,7 @@ const BATAS_KEEPALIVE_BYTE = 60 * 1024;
 export interface OpsiSinkronState {
   ambilState: () => StateData;
   versiAwal: number;
+  projectId: string;
   onStatus: (status: StatusSimpan) => void;
   onToast: (pesan: string, error?: boolean) => void;
   onSesiBerakhir: () => void;
@@ -46,6 +48,7 @@ function pesanErrorDari(data: Record<string, unknown> | null): string | null {
 
 export class SinkronState {
   private readonly ambilState: () => StateData;
+  private readonly projectId: string;
   private readonly onStatus: (status: StatusSimpan) => void;
   private readonly onToast: (pesan: string, error?: boolean) => void;
   private readonly onSesiBerakhir: () => void;
@@ -67,6 +70,7 @@ export class SinkronState {
   constructor(opsi: OpsiSinkronState) {
     this.ambilState = opsi.ambilState;
     this.versi = opsi.versiAwal;
+    this.projectId = opsi.projectId;
     this.onStatus = opsi.onStatus;
     this.onToast = opsi.onToast;
     this.onSesiBerakhir = opsi.onSesiBerakhir;
@@ -233,6 +237,7 @@ export class SinkronState {
         headers: {
           "content-type": "application/json",
           "x-state-version": String(versiKirim),
+          [HEADER_PROYEK]: this.projectId,
         },
         body,
         keepalive: ukuranByte(body) <= BATAS_KEEPALIVE_BYTE,
@@ -312,7 +317,10 @@ export class SinkronState {
     try {
       res = await this.fetchImpl("/api/data/kosongkan", {
         method: "POST",
-        headers: { "x-state-version": String(versiKirim) },
+        headers: {
+          "x-state-version": String(versiKirim),
+          [HEADER_PROYEK]: this.projectId,
+        },
         keepalive: true,
       });
     } catch {

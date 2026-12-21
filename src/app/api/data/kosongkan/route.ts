@@ -1,18 +1,26 @@
 import { getDb } from "@/db/client";
 import { kosongkanDataTerversi } from "@/db/queries";
+import { aksesTulis } from "@/lib/akses";
 import { galat } from "@/lib/api";
 import { bacaVersiDariHeader } from "@/lib/versiState";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const versiHeader = bacaVersiDariHeader(req);
   if (!versiHeader.valid) {
     return galat("VALIDASI", "Header versi state tidak valid.", 400);
   }
 
   try {
-    const hasil = await kosongkanDataTerversi(versiHeader.versi, getDb());
+    const hasil = await kosongkanDataTerversi(
+      akses.projectId,
+      versiHeader.versi,
+      getDb(),
+    );
     if (hasil.konflik) {
       return Response.json(
         {

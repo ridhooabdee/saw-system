@@ -1,124 +1,173 @@
-export const SESSION_COOKIE = "spk_session";
-export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
+import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { betterAuth } from "better-auth";
+import { hashPassword } from "better-auth/crypto";
+import { nextCookies } from "better-auth/next-js";
+import { username } from "better-auth/plugins";
+import { eq, or } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { account, user } from "@/db/schema";
+import * as schema from "@/db/schema";
 
-export const AUTH_SECRET_MIN_LENGTH = 32;
 export const ADMIN_PASSWORD_MIN_LENGTH_PRODUKSI = 8;
-const AUTH_SECRET_CONTOH = "ganti-dengan-string-acak-panjang";
+const POLA_USERNAME = /^[a-zA-Z0-9_.]+$/;
 
-export function ambilAuthSecret(): string | null {
-  const secret = (process.env.AUTH_SECRET ?? "").trim();
-  if (secret.length < AUTH_SECRET_MIN_LENGTH) return null;
-  if (secret === AUTH_SECRET_CONTOH) return null;
-  return secret;
+function env(nama: string): string {
+  return (process.env[nama] ?? "").trim();
 }
 
-export function passwordAdminValid(): boolean {
-  const pass = process.env.ADMIN_PASSWORD ?? "";
-  if (pass === "") return false;
+function rahasiaAuth(): string {
+  return env("BETTER_AUTH_SECRET") || env("AUTH_SECRET");
+}
+
+function baseUrlAuth(): string {
+  if (process.env.NODE_ENV === "production") {
+    return env("BETTER_AUTH_URL") || `http://localhost:${env("PORT") || "3000"}`;
+  }
+  return `http://localhost:${env("PORT") || "3000"}`;
+}
+
+function rateLimitAktif(): boolean {
+  const nilai = env("BETTER_AUTH_RATE_LIMIT");
+  if (nilai === "0") return false;
+  if (nilai === "1") return true;
+  return process.env.NODE_ENV !== "test";
+}
+
+export function googleAktif(): boolean {
+  return env("GOOGLE_CLIENT_ID") !== "" && env("GOOGLE_CLIENT_SECRET") !== "";
+}
+
+function kunciKonfigurasiAuth(): string {
+  return JSON.stringify({
+    url: process.env.TURSO_DATABASE_URL ?? "",
+    secret: rahasiaAuth(),
+    baseURL: baseUrlAuth(),
+    googleClientId: env("GOOGLE_CLIENT_ID"),
+    googleClientSecret: env("GOOGLE_CLIENT_SECRET"),
+    rateLimit: rateLimitAktif(),
+    nodeEnv: process.env.NODE_ENV ?? "",
+  });
+}
+
+type Auth = ReturnType<typeof buatAuth>;
+
+function buatAuth() {
+  const google = googleAktif();
+  return betterAuth({
+    baseURL: baseUrlAuth(),
+    secret: rahasiaAuth() || undefined,
+    database: drizzleAdapter(getDb(), {
+      provider: "sqlite",
+      schema,
+    }),
+    emailAndPassword: {
+      enabled: true,
+    },
+    account: {
+      accountLinking: {
+        enabled: true,
+        disableImplicitLinking: true,
+      },
+    },
+    socialProviders: google
+      ? {
+          google: {
+            clientId: env("GOOGLE_CLIENT_ID"),
+            clientSecret: env("GOOGLE_CLIENT_SECRET"),
+          },
+        }
+      : undefined,
+    rateLimit: {
+      enabled: rateLimitAktif(),
+      storage: "database",
+    },
+    plugins: [username(), nextCookies()],
+  });
+}
+
+let cacheAuth: { kunci: string; auth: Auth } | null = null;
+
+export function getAuth(): Auth {
+  const kunci = kunciKonfigurasiAuth();
+  if (cacheAuth?.kunci === kunci) return cacheAuth.auth;
+
+  const auth = buatAuth();
+  cacheAuth = { kunci, auth };
+  return auth;
+}
+
+/**
+ * Membuat akun admin dari environment saat pertama kali dipakai.
+ *
+ * Dibuat langsung lewat database agar bootstrap tidak membuat sesi atau
+ * mengirim cookie ke pengunjung yang kebetulan memicu request auth pertama.
+ * Bila email/username sudah dipakai, akun yang ada tidak pernah ditimpa.
+ */
+export async function pastikanAdmin(): Promise<void> {
+  const email = env("ADMIN_EMAIL").toLowerCase();
+  const password = process.env.ADMIN_PASSWORD ?? "";
+  const usernameTampilan = env("ADMIN_USERNAME") || "admin";
+  const usernameNormal = usernameTampilan.toLowerCase();
+
+  if (!email || !password) return;
   if (
     process.env.NODE_ENV === "production" &&
-    pass.length < ADMIN_PASSWORD_MIN_LENGTH_PRODUKSI
+    password.length < ADMIN_PASSWORD_MIN_LENGTH_PRODUKSI
   ) {
-    return false;
+    return;
   }
-  return true;
-}
-
-function keBase64Url(bytes: Uint8Array): string {
-  let biner = "";
-  for (const b of bytes) biner += String.fromCharCode(b);
-  return btoa(biner).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function dariBase64Url(teks: string): Uint8Array | null {
-  try {
-    const b64 = teks.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const biner = atob(padded);
-    const bytes = new Uint8Array(biner.length);
-    for (let i = 0; i < biner.length; i++) bytes[i] = biner.charCodeAt(i);
-    return bytes;
-  } catch {
-    return null;
+  if (
+    usernameNormal.length < 3 ||
+    usernameNormal.length > 30 ||
+    !POLA_USERNAME.test(usernameTampilan)
+  ) {
+    return;
   }
-}
 
-async function tanda(secret: string, data: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
-  return new Uint8Array(sig);
-}
+  const db = getDb();
+  const [sudahAda] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(or(eq(user.email, email), eq(user.username, usernameNormal)))
+    .limit(1);
+  if (sudahAda) return;
 
-export async function buatToken(
-  secret: string,
-  username: string,
-  exp: number,
-): Promise<string> {
-  const payload = keBase64Url(
-    new TextEncoder().encode(JSON.stringify({ sub: username, exp })),
-  );
-  const sig = keBase64Url(await tanda(secret, payload));
-  return `${payload}.${sig}`;
-}
-
-export async function verifikasiToken(
-  secret: string,
-  token: string,
-): Promise<{ username: string; exp: number } | null> {
-  if (!secret || !token) return null;
-
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [payload, sig] = parts;
-
-  const sigBytes = dariBase64Url(sig);
-  const expected = await tanda(secret, payload);
-  if (!sigBytes || sigBytes.length !== expected.length) return null;
-
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= sigBytes[i] ^ expected[i];
-  if (diff !== 0) return null;
-
-  const payloadBytes = dariBase64Url(payload);
-  if (!payloadBytes) return null;
+  const sekarang = new Date();
+  const userId = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
 
   try {
-    const data = JSON.parse(new TextDecoder().decode(payloadBytes)) as {
-      sub?: unknown;
-      exp?: unknown;
-    };
-    if (typeof data.sub !== "string" || typeof data.exp !== "number") return null;
-    if (data.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { username: data.sub, exp: data.exp };
-  } catch {
-    return null;
+    await db.transaction(async (tx) => {
+      await tx.insert(user).values({
+        id: userId,
+        name: usernameTampilan,
+        email,
+        emailVerified: true,
+        createdAt: sekarang,
+        updatedAt: sekarang,
+        username: usernameNormal,
+        displayUsername: usernameTampilan,
+      });
+      await tx.insert(account).values({
+        id: crypto.randomUUID(),
+        accountId: userId,
+        providerId: "credential",
+        userId,
+        password: passwordHash,
+        createdAt: sekarang,
+        updatedAt: sekarang,
+      });
+    });
+  } catch (error) {
+    // Bisa terjadi bila dua request melakukan bootstrap bersamaan. Cek ulang
+    // agar konflik duplikat tidak menjatuhkan endpoint auth.
+    const [balapan] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(or(eq(user.email, email), eq(user.username, usernameNormal)))
+      .limit(1);
+    if (!balapan) {
+      console.error("Gagal membuat admin awal:", error);
+    }
   }
-}
-
-function samaAman(a: string, b: string): boolean {
-  const panjang = Math.max(a.length, b.length);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < panjang; i++) {
-    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  }
-  return diff === 0;
-}
-
-export function cekKredensial(input: {
-  username: string;
-  password: string;
-}): boolean {
-  if (!passwordAdminValid()) return false;
-  const envUser = (process.env.ADMIN_USERNAME ?? "").trim() || "admin";
-  const envPass = process.env.ADMIN_PASSWORD ?? "";
-
-  const userCocok = samaAman(input.username, envUser);
-  const passCocok = samaAman(input.password, envPass);
-  return userCocok && passCocok;
 }

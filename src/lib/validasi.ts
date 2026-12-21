@@ -25,6 +25,9 @@ export const skemaNilaiMasuk = z.object({
 export const skemaHitungSAW = z.object({
   simpan: z.boolean().optional(),
 });
+export const skemaProyek = z.object({
+  nama: z.string().trim().min(1).max(100),
+});
 
 export const skemaState = z
   .object({

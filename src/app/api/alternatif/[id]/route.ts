@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
 import { hapusAlternatif, ubahAlternatif } from "@/db/queries";
+import { aksesTulis } from "@/lib/akses";
 import { bacaJson, galat } from "@/lib/api";
 import { skemaAlternatifUbah } from "@/lib/validasi";
 
@@ -9,6 +10,9 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const { id } = await params;
   const body = await bacaJson(req);
   if (!body.ok) return body.response;
@@ -19,7 +23,12 @@ export async function PATCH(
   }
 
   try {
-    const alternatif = await ubahAlternatif(id, parsed.data, getDb());
+    const alternatif = await ubahAlternatif(
+      akses.projectId,
+      id,
+      parsed.data,
+      getDb(),
+    );
     if (!alternatif) {
       return galat("TIDAK_DITEMUKAN", "Alternatif tidak ditemukan.", 404);
     }
@@ -31,12 +40,15 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   const { id } = await params;
   try {
-    const ok = await hapusAlternatif(id, getDb());
+    const ok = await hapusAlternatif(akses.projectId, id, getDb());
     if (!ok) {
       return galat("TIDAK_DITEMUKAN", "Alternatif tidak ditemukan.", 404);
     }

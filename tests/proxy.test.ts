@@ -1,17 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
-import { buatToken, SESSION_COOKIE } from "@/lib/auth";
 
-const SECRET = "0123456789abcdef0123456789abcdef";
-
-function sekarang(): number {
-  return Math.floor(Date.now() / 1000);
-}
-
-function minta(path: string, token?: string): NextRequest {
+function minta(path: string, cookie?: string): NextRequest {
   const headers = new Headers();
-  if (token) headers.set("cookie", `${SESSION_COOKIE}=${token}`);
+  if (cookie) headers.set("cookie", cookie);
   return new NextRequest(`http://localhost${path}`, { headers });
 }
 
@@ -20,61 +13,59 @@ describe("proxy autentikasi", () => {
     vi.unstubAllEnvs();
   });
 
-  it("mengalihkan halaman /app tanpa sesi ke /login", async () => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
+  it("mengalihkan halaman /app tanpa cookie sesi ke /login", async () => {
     const res = await proxy(minta("/app/kriteria"));
 
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost/login");
   });
 
-  it("mengembalikan 401 JSON untuk /api tanpa sesi", async () => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
+  it("mengembalikan 401 JSON untuk /api non-auth tanpa cookie sesi", async () => {
     const res = await proxy(minta("/api/state"));
 
     expect(res.status).toBe(401);
-    expect((await res.json()).error.kode).toBe("TIDAK_TERAUTENTIKASI");
+    expect((await res.json()).error).toEqual({
+      kode: "TIDAK_TERAUTENTIKASI",
+      pesan: "Sesi tidak valid. Silakan masuk kembali.",
+    });
   });
 
-  it("meloloskan rute publik login dan logout tanpa sesi", async () => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
-    for (const path of ["/api/auth/login", "/api/auth/logout"]) {
+  it("meloloskan semua rute /api/auth tanpa cookie sesi", async () => {
+    for (const path of [
+      "/api/auth/get-session",
+      "/api/auth/sign-in/username",
+      "/api/auth/sign-up/email",
+      "/api/auth/callback/google",
+    ]) {
       const res = await proxy(minta(path));
       expect(res.status, path).toBe(200);
       expect(res.headers.get("location")).toBeNull();
     }
   });
 
-  it("meloloskan request dengan cookie sesi valid", async () => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
-    const token = await buatToken(SECRET, "admin", sekarang() + 3600);
-
-    const halaman = await proxy(minta("/app", token));
+  it("meloloskan halaman dan API bila cookie sesi Better Auth ada", async () => {
+    const cookie = "better-auth.session_token=token-apa-saja";
+    const halaman = await proxy(minta("/app", cookie));
     expect(halaman.status).toBe(200);
     expect(halaman.headers.get("location")).toBeNull();
 
-    const api = await proxy(minta("/api/state", token));
+    const api = await proxy(minta("/api/state", cookie));
     expect(api.status).toBe(200);
     expect(api.headers.get("location")).toBeNull();
   });
 
-  it("menolak cookie kedaluwarsa atau rusak", async () => {
-    vi.stubEnv("AUTH_SECRET", SECRET);
-    const kedaluwarsa = await buatToken(SECRET, "admin", sekarang() - 1);
-
-    expect((await proxy(minta("/api/state", kedaluwarsa))).status).toBe(401);
-    expect((await proxy(minta("/app", "rusak"))).status).toBe(307);
+  it("mengenali cookie sesi berawalan __Secure-", async () => {
+    const res = await proxy(
+      minta("/app", "__Secure-better-auth.session_token=token-aman"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
   });
 
-  it("menolak cookie yang ditandatangani dengan AUTH_SECRET placeholder atau pendek", async () => {
-    const placeholder = "ganti-dengan-string-acak-panjang";
-    const tokenPlaceholder = await buatToken(placeholder, "admin", sekarang() + 3600);
-    vi.stubEnv("AUTH_SECRET", placeholder);
-    expect((await proxy(minta("/api/state", tokenPlaceholder))).status).toBe(401);
-
-    const pendek = "pendek";
-    const tokenPendek = await buatToken(pendek, "admin", sekarang() + 3600);
-    vi.stubEnv("AUTH_SECRET", pendek);
-    expect((await proxy(minta("/app", tokenPendek))).status).toBe(307);
+  it("mengabaikan cookie lain yang bukan sesi Better Auth", async () => {
+    expect((await proxy(minta("/app", "cookie-lain=abc"))).status).toBe(307);
+    expect(
+      (await proxy(minta("/api/state", "cookie-lain=abc"))).status,
+    ).toBe(401);
   });
 });

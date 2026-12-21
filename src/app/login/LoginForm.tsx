@@ -3,58 +3,67 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { authClient } from "@/lib/auth-client";
+import { pesanGalatAuth } from "@/lib/pesanAuth";
 
-const PESAN_KREDENSIAL_SALAH = "Username atau password salah.";
-const TAMPILKAN_DEMO = process.env.NODE_ENV !== "production";
+interface LoginFormProps {
+  googleAktif?: boolean;
+  errorAwal?: string | null;
+}
 
-export function LoginForm() {
+export function LoginForm({
+  googleAktif = false,
+  errorAwal = null,
+}: LoginFormProps) {
   const router = useRouter();
-  const [username, setUsername] = useState(TAMPILKAN_DEMO ? "admin" : "");
-  const [password, setPassword] = useState(TAMPILKAN_DEMO ? "admin" : "");
-  const [error, setError] = useState<string | null>(null);
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [tampilPassword, setTampilPassword] = useState(false);
+  const [error, setError] = useState<string | null>(errorAwal);
   const [memproses, setMemproses] = useState(false);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (memproses) return;
+
+    const id = identifier.trim();
     setError(null);
     setMemproses(true);
 
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
+      const hasil = id.includes("@")
+        ? await authClient.signIn.email({ email: id, password })
+        : await authClient.signIn.username({ username: id, password });
 
-      if (res.ok) {
-        sessionStorage.setItem(
-          "spk-toast",
-          "Berhasil masuk ke Dashboard SPK SAW",
-        );
-        router.push("/app");
+      if (hasil?.error) {
+        setError(pesanGalatAuth(hasil.error));
         return;
       }
 
-      if (res.status === 401) {
-        setError(PESAN_KREDENSIAL_SALAH);
-      } else {
-        let pesan = "Terjadi kesalahan. Silakan coba lagi.";
-        try {
-          const body = (await res.json()) as {
-            error?: { pesan?: unknown };
-          };
-          if (typeof body?.error?.pesan === "string" && body.error.pesan) {
-            pesan = body.error.pesan;
-          }
-        } catch {
-          // Abaikan bila respons bukan JSON.
-        }
-        setError(pesan);
-      }
+      sessionStorage.setItem(
+        "spk-toast",
+        "Berhasil masuk ke Dashboard SPK SAW",
+      );
+      router.push("/app");
+      router.refresh();
     } catch {
       setError("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
     } finally {
+      setMemproses(false);
+    }
+  }
+
+  async function masukGoogle() {
+    setError(null);
+    setMemproses(true);
+    try {
+      await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/app",
+        errorCallbackURL: "/login",
+      });
+    } catch {
+      setError("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
       setMemproses(false);
     }
   }
@@ -86,25 +95,6 @@ export function LoginForm() {
             </p>
           </div>
 
-          {TAMPILKAN_DEMO && (
-            <div className="mb-5 rounded-lg bg-primary/15 border border-primary-soft/30 p-3.5 flex items-start gap-2.5 text-body-sm text-on-primary-container">
-              <i className="fa-solid fa-circle-info text-primary-soft mt-0.5"></i>
-              <div>
-                <p className="font-semibold text-white">Akun Demo:</p>
-                <p className="text-on-surface-variant mt-0.5">
-                  Username:{" "}
-                  <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
-                    admin
-                  </code>
-                  &nbsp;•&nbsp; Password:{" "}
-                  <code className="bg-surface-container-high px-1.5 py-0.5 rounded text-white font-mono">
-                    admin
-                  </code>
-                </p>
-              </div>
-            </div>
-          )}
-
           {error && (
             <div
               id="loginError"
@@ -123,7 +113,7 @@ export function LoginForm() {
                 htmlFor="loginUsername"
                 className="block text-body-sm font-semibold text-on-surface mb-1.5"
               >
-                Username
+                Username atau Email
               </label>
               <div className="relative">
                 <i className="fa-regular fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm"></i>
@@ -131,9 +121,9 @@ export function LoginForm() {
                   id="loginUsername"
                   name="username"
                   type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Masukkan username"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="Masukkan username atau email"
                   required
                   autoComplete="username"
                   autoCapitalize="none"
@@ -145,6 +135,7 @@ export function LoginForm() {
                 />
               </div>
             </div>
+
             <div>
               <label
                 htmlFor="loginPassword"
@@ -157,7 +148,7 @@ export function LoginForm() {
                 <input
                   id="loginPassword"
                   name="password"
-                  type="password"
+                  type={tampilPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password"
@@ -165,19 +156,62 @@ export function LoginForm() {
                   autoComplete="current-password"
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? "loginError" : undefined}
-                  className="w-full bg-surface-container-high border border-outline focus:border-primary-soft focus:ring-2 focus:ring-primary/30 rounded-md pl-10 pr-4 py-3 text-body-md text-white placeholder-on-surface-variant outline-none transition-all"
+                  className="w-full bg-surface-container-high border border-outline focus:border-primary-soft focus:ring-2 focus:ring-primary/30 rounded-md pl-10 pr-12 py-3 text-body-md text-white placeholder-on-surface-variant outline-none transition-all"
                 />
+                <button
+                  type="button"
+                  aria-label="Tampilkan password"
+                  aria-pressed={tampilPassword}
+                  onClick={() => setTampilPassword((nilai) => !nilai)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-white transition-colors"
+                >
+                  <i
+                    className={`fa-regular ${tampilPassword ? "fa-eye-slash" : "fa-eye"}`}
+                  ></i>
+                </button>
               </div>
             </div>
+
             <button
               type="submit"
               disabled={memproses}
               aria-busy={memproses}
               className="w-full py-3 rounded-full btn-indigo text-on-primary font-semibold text-label-lg mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Masuk ke Dashboard
+              {memproses ? "Memproses..." : "Masuk ke Dashboard"}
             </button>
           </form>
+
+          {googleAktif && (
+            <>
+              <div className="flex items-center gap-3 my-5">
+                <span className="h-px flex-1 bg-outline"></span>
+                <span className="text-body-sm text-on-surface-variant">
+                  atau
+                </span>
+                <span className="h-px flex-1 bg-outline"></span>
+              </div>
+              <button
+                type="button"
+                onClick={masukGoogle}
+                disabled={memproses}
+                className="w-full py-3 rounded-full border border-outline bg-surface-container-high text-white font-semibold text-label-lg hover:border-primary-soft transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                <i className="fa-brands fa-google"></i>
+                <span>Masuk dengan Google</span>
+              </button>
+            </>
+          )}
+
+          <p className="text-center text-body-sm text-on-surface-variant mt-6">
+            Belum punya akun?{" "}
+            <Link
+              href="/register"
+              className="text-primary-soft hover:text-white font-semibold transition-colors"
+            >
+              Daftar
+            </Link>
+          </p>
         </div>
       </div>
     </main>

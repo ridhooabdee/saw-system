@@ -46,7 +46,7 @@ interface Harness {
 
 function buatHarness(
   fetchImpl: ReturnType<typeof vi.fn>,
-  opsi?: { versiAwal?: number; debounceMs?: number },
+  opsi?: { versiAwal?: number; debounceMs?: number; projectId?: string },
 ): Harness {
   let stateSekarang = state(1);
   const status: StatusSimpan[] = [];
@@ -56,6 +56,7 @@ function buatHarness(
   const sinkron = new SinkronState({
     ambilState: () => stateSekarang,
     versiAwal: opsi?.versiAwal ?? 0,
+    projectId: opsi?.projectId ?? "proyek-uji",
     onStatus: (s) => status.push(s),
     onToast: (pesan, error) => toast.push({ pesan, error }),
     onSesiBerakhir: sesiBerakhir,
@@ -106,10 +107,26 @@ describe("SinkronState", () => {
     expect(url).toBe("/api/state");
     expect(init.method).toBe("PUT");
     expect((init.headers as Record<string, string>)["x-state-version"]).toBe("0");
+    expect((init.headers as Record<string, string>)["x-project-id"]).toBe(
+      "proyek-uji",
+    );
     expect(JSON.parse(String(init.body))).toEqual(state(3));
     expect(init.keepalive).toBe(true);
     expect(h.status).toContain("menyimpan");
     expect(h.status.at(-1)).toBe("tersimpan");
+  });
+
+  it("memakai projectId kustom pada header setiap penulisan", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(resJson({ versi: 1 }));
+    const h = buatHarness(fetchMock, { projectId: "proyek-khusus" });
+
+    h.ubahState(state(2));
+    h.sinkron.jadwalkanSimpan();
+    await vi.advanceTimersByTimeAsync(600);
+    await flush();
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({ "x-project-id": "proyek-khusus" });
   });
 
   it("tidak pernah mengirim dua PUT bersamaan dan mengirim revisi terbaru setelah PUT selesai", async () => {
@@ -219,7 +236,10 @@ describe("SinkronState", () => {
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(url).toBe("/api/data/kosongkan");
     expect(init.method).toBe("POST");
-    expect((init.headers as Record<string, string>)["x-state-version"]).toBe("3");
+    expect(init.headers).toMatchObject({
+      "x-project-id": "proyek-uji",
+      "x-state-version": "3",
+    });
     expect(init.keepalive).toBe(true);
 
     dPost.resolve(resJson({ ok: true, versi: 4 }));
@@ -264,7 +284,10 @@ describe("SinkronState", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(url).toBe("/api/state");
-    expect((init.headers as Record<string, string>)["x-state-version"]).toBe("1");
+    expect(init.headers).toMatchObject({
+      "x-project-id": "proyek-uji",
+      "x-state-version": "1",
+    });
     expect(JSON.parse(String(init.body))).toEqual(state(7));
 
     dPut.resolve(resJson({ versi: 2 }));

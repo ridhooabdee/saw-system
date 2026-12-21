@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Proyek } from "@/db/queries";
+import { authClient } from "@/lib/auth-client";
 import { useData } from "./DataProvider";
 import { SaveIndicator } from "./SaveIndicator";
 import { useToast } from "./Toast";
@@ -37,6 +39,11 @@ const META_HALAMAN: Record<string, MetaHalaman> = {
     subjudul:
       "Audit kelayakan bobot, nilai kosong/nol pada Cost, dan kelengkapan matriks",
   },
+  "/app/profil": {
+    judul: "Profil Akun",
+    subjudul:
+      "Kelola username, email, password, dan metode masuk akun Anda",
+  },
 };
 
 const MENU_UTAMA = [
@@ -66,11 +73,48 @@ const MENU_UTAMA = [
   },
 ] as const;
 
+async function bacaPesanError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data: unknown = await res.json();
+    if (data && typeof data === "object") {
+      const error = (data as { error?: { pesan?: unknown } }).error;
+      if (typeof error?.pesan === "string" && error.pesan.trim() !== "") {
+        return error.pesan;
+      }
+    }
+  } catch {
+    // Gunakan pesan cadangan bila body respons bukan JSON.
+  }
+  return fallback;
+}
+
+function bukaDialog(dialog: HTMLDialogElement | null): void {
+  if (!dialog || dialog.hasAttribute("open")) return;
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function tutupDialog(dialog: HTMLDialogElement | null): void {
+  if (!dialog) return;
+  if (typeof dialog.close === "function") {
+    dialog.close();
+  } else {
+    dialog.removeAttribute("open");
+  }
+}
+
 export function AppShell({
   username,
+  proyek,
+  proyekAktifId,
   children,
 }: {
   username: string;
+  proyek: Proyek[];
+  proyekAktifId: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -79,6 +123,19 @@ export function AppShell({
   const { showToast } = useToast();
   const [sidebarTerbuka, setSidebarTerbuka] = useState(false);
   const [keluar, setKeluar] = useState(false);
+  const [pilihanProyek, setPilihanProyek] = useState(proyekAktifId);
+  const [sedangPindah, setSedangPindah] = useState(false);
+
+  const kelolaDialogRef = useRef<HTMLDialogElement | null>(null);
+  const hapusDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [namaBaru, setNamaBaru] = useState("");
+  const [galatKelola, setGalatKelola] = useState<string | null>(null);
+  const [sibukKelola, setSibukKelola] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editNama, setEditNama] = useState("");
+  const [hapusTarget, setHapusTarget] = useState<Proyek | null>(null);
+  const [galatHapus, setGalatHapus] = useState<string | null>(null);
+  const [sibukHapus, setSibukHapus] = useState(false);
 
   const meta = META_HALAMAN[pathname] ?? META_HALAMAN["/app"];
   const namaTampil = username
@@ -90,6 +147,10 @@ export function AppShell({
   useEffect(() => {
     setSidebarTerbuka(false);
   }, [pathname]);
+
+  useEffect(() => {
+    setPilihanProyek(proyekAktifId);
+  }, [proyekAktifId]);
 
   useEffect(() => {
     const pesan = sessionStorage.getItem("spk-toast");
@@ -117,16 +178,214 @@ export function AppShell({
       tersimpan = false;
     }
     if (!tersimpan) {
+      showToast("Gagal menyimpan perubahan. Logout dibatalkan.", true);
       setKeluar(false);
       return;
     }
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await authClient.signOut();
     } catch {
-      // Tetap arahkan ke halaman utama walau permintaan gagal.
+      // Tetap arahkan ke halaman login walau permintaan gagal.
     }
-    router.replace("/");
+    router.replace("/login");
     router.refresh();
+  }
+
+  async function flushSebelumAksi(): Promise<boolean> {
+    try {
+      return await flushSimpan();
+    } catch {
+      return false;
+    }
+  }
+
+  async function handlePilihProyek(e: React.ChangeEvent<HTMLSelectElement>) {
+    const targetId = e.target.value;
+    if (targetId === proyekAktifId || sedangPindah) {
+      setPilihanProyek(proyekAktifId);
+      return;
+    }
+    const target = proyek.find((p) => p.id === targetId);
+    setPilihanProyek(targetId);
+    setSedangPindah(true);
+
+    const tersimpan = await flushSebelumAksi();
+    if (!tersimpan) {
+      setPilihanProyek(proyekAktifId);
+      setSedangPindah(false);
+      showToast("Gagal menyimpan perubahan. Proyek tidak dipindahkan.", true);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/proyek/${targetId}/pilih`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const pesan = await bacaPesanError(res, "Gagal berpindah proyek.");
+        setPilihanProyek(proyekAktifId);
+        showToast(pesan, true);
+        return;
+      }
+      showToast(`Berpindah ke proyek ${target?.nama ?? "yang dipilih"}`);
+      router.refresh();
+    } catch {
+      setPilihanProyek(proyekAktifId);
+      showToast("Gagal berpindah proyek.", true);
+    } finally {
+      setSedangPindah(false);
+    }
+  }
+
+  function bukaKelolaProyek() {
+    const dialog = kelolaDialogRef.current;
+    if (!dialog || dialog.hasAttribute("open")) return;
+    setGalatKelola(null);
+    setEditId(null);
+    setEditNama("");
+    bukaDialog(dialog);
+  }
+
+  function resetKelola() {
+    setGalatKelola(null);
+    setEditId(null);
+    setEditNama("");
+    setNamaBaru("");
+  }
+
+  async function handleTambahProyek(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (sibukKelola) return;
+    const nama = namaBaru.trim();
+    if (!nama) {
+      setGalatKelola("Nama proyek wajib diisi.");
+      return;
+    }
+    setSibukKelola(true);
+    setGalatKelola(null);
+
+    const tersimpan = await flushSebelumAksi();
+    if (!tersimpan) {
+      setGalatKelola("Gagal menyimpan perubahan. Proyek tidak ditambahkan.");
+      setSibukKelola(false);
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/proyek", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nama }),
+      });
+      if (!res.ok) {
+        setGalatKelola(await bacaPesanError(res, "Gagal menambah proyek."));
+        return;
+      }
+      const data: unknown = await res.json();
+      const namaProyek =
+        (data as { proyek?: { nama?: unknown } })?.proyek?.nama ?? nama;
+      setNamaBaru("");
+      showToast(`Proyek ${String(namaProyek)} ditambahkan`);
+      router.refresh();
+    } catch {
+      setGalatKelola("Gagal menambah proyek.");
+    } finally {
+      setSibukKelola(false);
+    }
+  }
+
+  function mulaiUbahNama(p: Proyek) {
+    setGalatKelola(null);
+    setEditId(p.id);
+    setEditNama(p.nama);
+  }
+
+  async function handleUbahNama(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editId || sibukKelola) return;
+    const nama = editNama.trim();
+    if (!nama) {
+      setGalatKelola("Nama proyek wajib diisi.");
+      return;
+    }
+    setSibukKelola(true);
+    setGalatKelola(null);
+
+    const tersimpan = await flushSebelumAksi();
+    if (!tersimpan) {
+      setGalatKelola("Gagal menyimpan perubahan. Nama proyek tidak diubah.");
+      setSibukKelola(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/proyek/${editId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nama }),
+      });
+      if (!res.ok) {
+        setGalatKelola(await bacaPesanError(res, "Gagal mengubah nama proyek."));
+        return;
+      }
+      const data: unknown = await res.json();
+      const namaBaruProyek =
+        (data as { proyek?: { nama?: unknown } })?.proyek?.nama ?? nama;
+      setEditId(null);
+      setEditNama("");
+      showToast(`Nama proyek ${String(namaBaruProyek)} diperbarui`);
+      router.refresh();
+    } catch {
+      setGalatKelola("Gagal mengubah nama proyek.");
+    } finally {
+      setSibukKelola(false);
+    }
+  }
+
+  function mulaiHapusProyek(p: Proyek) {
+    if (proyek.length <= 1) return;
+    setGalatHapus(null);
+    setHapusTarget(p);
+    bukaDialog(hapusDialogRef.current);
+  }
+
+  function batalHapusProyek() {
+    tutupDialog(hapusDialogRef.current);
+    setHapusTarget(null);
+    setGalatHapus(null);
+  }
+
+  async function handleKonfirmasiHapus() {
+    if (!hapusTarget || sibukHapus) return;
+    const target = hapusTarget;
+    setSibukHapus(true);
+    setGalatHapus(null);
+
+    const tersimpan = await flushSebelumAksi();
+    if (!tersimpan) {
+      setGalatHapus("Gagal menyimpan perubahan. Proyek tidak dihapus.");
+      setSibukHapus(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/proyek/${target.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setGalatHapus(await bacaPesanError(res, "Gagal menghapus proyek."));
+        return;
+      }
+      showToast(`Proyek ${target.nama} dihapus`);
+      tutupDialog(hapusDialogRef.current);
+      setHapusTarget(null);
+      setGalatHapus(null);
+      router.refresh();
+    } catch {
+      setGalatHapus("Gagal menghapus proyek.");
+    } finally {
+      setSibukHapus(false);
+    }
   }
 
   return (
@@ -168,6 +427,37 @@ export function AppShell({
             aria-label="Tutup menu navigasi"
           >
             <i className="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
+
+        <div className="px-4 pt-4">
+          <label
+            htmlFor="pilih-proyek"
+            className="block px-1 pb-1.5 text-label-sm uppercase tracking-widest text-on-surface-variant/70"
+          >
+            Proyek Aktif
+          </label>
+          <select
+            id="pilih-proyek"
+            value={pilihanProyek}
+            onChange={handlePilihProyek}
+            disabled={sedangPindah}
+            className="w-full rounded-md border border-outline bg-surface-container px-3 py-2 text-body-sm font-semibold text-on-surface focus:border-primary-soft focus:ring-primary-soft/40 disabled:opacity-60"
+          >
+            {proyek.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nama}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={bukaKelolaProyek}
+            aria-haspopup="dialog"
+            className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-outline bg-surface-container hover:bg-surface-container-high text-body-sm font-semibold text-on-surface-variant hover:text-white transition-all"
+          >
+            <i className="fa-solid fa-folder-tree text-xs"></i>
+            <span>Kelola Proyek</span>
           </button>
         </div>
 
@@ -237,7 +527,13 @@ export function AppShell({
         </nav>
 
         <div className="p-4 border-t border-outline space-y-3">
-          <div className="flex items-center gap-3 px-2 py-1.5 rounded-lg bg-surface-container border border-outline">
+          <Link
+            href="/app/profil"
+            aria-current={pathname === "/app/profil" ? "page" : undefined}
+            className={`nav-item ${
+              pathname === "/app/profil" ? "active" : ""
+            } flex items-center gap-3 px-2 py-1.5 rounded-lg bg-surface-container border border-outline hover:border-primary-soft/60 transition-colors`}
+          >
             <div className="w-9 h-9 rounded-full bg-primary/25 border border-primary-soft/40 flex items-center justify-center text-primary-soft font-bold text-xs">
               {inisial}
             </div>
@@ -245,11 +541,18 @@ export function AppShell({
               <p className="text-body-sm font-semibold text-white truncate">
                 {namaTampil}
               </p>
-              <p className="text-body-sm text-on-surface-variant truncate">
-                Pengelola SPK
+              <p
+                className={`text-body-sm truncate ${
+                  pathname === "/app/profil"
+                    ? "text-primary-soft"
+                    : "text-on-surface-variant"
+                }`}
+              >
+                Profil Akun
               </p>
             </div>
-          </div>
+            <i className="fa-solid fa-chevron-right text-xs text-on-surface-variant"></i>
+          </Link>
           <button
             type="button"
             onClick={handleLogout}
@@ -310,6 +613,224 @@ export function AppShell({
           Dashboard
         </footer>
       </div>
+
+      <dialog
+        ref={kelolaDialogRef}
+        onClose={resetKelola}
+        aria-labelledby="judul-kelola-proyek"
+        className="fixed inset-0 m-auto w-[min(92vw,34rem)] max-h-[85vh] overflow-y-auto rounded-2xl border border-outline bg-surface-container p-0 text-on-surface shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+      >
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                id="judul-kelola-proyek"
+                className="font-display font-bold text-white text-headline-md"
+              >
+                Kelola Proyek
+              </h2>
+              <p className="text-body-sm text-on-surface-variant mt-0.5">
+                Setiap proyek memiliki kriteria, alternatif, nilai, dan riwayat
+                perhitungan sendiri.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => tutupDialog(kelolaDialogRef.current)}
+              aria-label="Tutup dialog kelola proyek"
+              className="p-2 rounded-md text-on-surface-variant hover:text-white hover:bg-surface-container-high border border-outline"
+            >
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          {galatKelola && (
+            <p
+              role="alert"
+              className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-body-sm text-rose-300"
+            >
+              {galatKelola}
+            </p>
+          )}
+
+          <form onSubmit={handleTambahProyek} className="space-y-2">
+            <label
+              htmlFor="nama-proyek-baru"
+              className="block text-body-sm font-semibold text-on-surface-variant"
+            >
+              Nama proyek baru
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="nama-proyek-baru"
+                name="nama-proyek-baru"
+                type="text"
+                value={namaBaru}
+                onChange={(e) => setNamaBaru(e.target.value)}
+                maxLength={100}
+                placeholder="Contoh: Seleksi Beasiswa 2026"
+                className="flex-1 rounded-md border border-outline bg-surface-container-low px-3 py-2 text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary-soft focus:ring-primary-soft/40"
+              />
+              <button
+                type="submit"
+                disabled={sibukKelola}
+                className="px-4 py-2 rounded-md btn-indigo text-body-sm font-semibold text-on-primary disabled:opacity-60 whitespace-nowrap"
+              >
+                Tambah Proyek
+              </button>
+            </div>
+          </form>
+
+          <div>
+            <p className="text-label-sm uppercase tracking-widest text-on-surface-variant/70 pb-2">
+              Daftar Proyek
+            </p>
+            <ul className="space-y-2">
+              {proyek.map((p) => {
+                const sedangEdit = editId === p.id;
+                const terakhir = proyek.length <= 1;
+                return (
+                  <li
+                    key={p.id}
+                    className="rounded-lg border border-outline bg-surface-container-low px-3 py-2.5 flex items-center gap-2"
+                  >
+                    {sedangEdit ? (
+                      <form
+                        onSubmit={handleUbahNama}
+                        className="flex-1 flex flex-col sm:flex-row sm:items-end gap-2"
+                      >
+                        <div className="flex-1">
+                          <label
+                            htmlFor="edit-nama-proyek"
+                            className="block text-body-sm font-semibold text-on-surface-variant pb-1"
+                          >
+                            Nama baru
+                          </label>
+                          <input
+                            id="edit-nama-proyek"
+                            name="edit-nama-proyek"
+                            type="text"
+                            value={editNama}
+                            onChange={(e) => setEditNama(e.target.value)}
+                            maxLength={100}
+                            className="w-full rounded-md border border-outline bg-surface-container px-3 py-1.5 text-body-sm text-on-surface focus:border-primary-soft focus:ring-primary-soft/40"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="submit"
+                            disabled={sibukKelola}
+                            className="px-3 py-1.5 rounded-md btn-indigo text-body-sm font-semibold text-on-primary disabled:opacity-60 whitespace-nowrap"
+                          >
+                            Simpan Nama
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditId(null);
+                              setEditNama("");
+                              setGalatKelola(null);
+                            }}
+                            className="px-3 py-1.5 rounded-md border border-outline text-body-sm font-semibold text-on-surface-variant hover:text-white"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-body-md font-semibold text-white truncate">
+                            {p.nama}
+                          </p>
+                          {p.id === proyekAktifId && (
+                            <p className="text-body-sm text-primary-soft">
+                              Sedang aktif
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => mulaiUbahNama(p)}
+                          aria-label={`Ubah nama proyek ${p.nama}`}
+                          className="p-2 rounded-md border border-outline text-on-surface-variant hover:text-white hover:bg-surface-container-high"
+                        >
+                          <i className="fa-solid fa-pen text-xs"></i>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => mulaiHapusProyek(p)}
+                          disabled={terakhir}
+                          aria-label={`Hapus proyek ${p.nama}`}
+                          className="p-2 rounded-md border border-outline text-on-surface-variant hover:text-rose-300 hover:border-error/40 hover:bg-error/10 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <i className="fa-solid fa-trash text-xs"></i>
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {proyek.length <= 1 && (
+              <p className="mt-2 text-body-sm text-on-surface-variant">
+                Proyek terakhir tidak dapat dihapus.
+              </p>
+            )}
+          </div>
+        </div>
+      </dialog>
+
+      <dialog
+        ref={hapusDialogRef}
+        onClose={() => {
+          setHapusTarget(null);
+          setGalatHapus(null);
+        }}
+        aria-labelledby="judul-hapus-proyek"
+        className="fixed inset-0 m-auto w-[min(92vw,28rem)] max-h-[85vh] overflow-y-auto rounded-2xl border border-outline bg-surface-container p-0 text-on-surface shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+      >
+        <div className="p-5 sm:p-6 space-y-4">
+          <h2
+            id="judul-hapus-proyek"
+            className="font-display font-bold text-white text-headline-md"
+          >
+            Hapus Proyek?
+          </h2>
+          <p className="text-body-md text-on-surface-variant">
+            Proyek{" "}
+            <strong className="text-white">{hapusTarget?.nama ?? ""}</strong>{" "}
+            beserta seluruh kriteria, alternatif, nilai, dan riwayat
+            perhitungannya akan dihapus permanen.
+          </p>
+          {galatHapus && (
+            <p
+              role="alert"
+              className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-body-sm text-rose-300"
+            >
+              {galatHapus}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={batalHapusProyek}
+              disabled={sibukHapus}
+              className="px-4 py-2 rounded-md border border-outline text-body-sm font-semibold text-on-surface-variant hover:text-white disabled:opacity-60"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleKonfirmasiHapus}
+              disabled={sibukHapus}
+              className="px-4 py-2 rounded-md bg-error/90 hover:bg-error text-body-sm font-semibold text-white disabled:opacity-60"
+            >
+              Hapus Proyek
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
 import { simpanStateTerversi } from "@/db/queries";
+import { aksesTulis } from "@/lib/akses";
 import { auditData } from "@/lib/audit";
 import { hitungSAW } from "@/lib/saw";
 import { skemaState } from "@/lib/validasi";
@@ -8,6 +9,9 @@ import { bacaVersiDariHeader } from "@/lib/versiState";
 export const runtime = "nodejs";
 
 export async function PUT(req: Request) {
+  const akses = await aksesTulis(req);
+  if (!akses.ok) return akses.response;
+
   let body: unknown;
   try {
     body = await req.json();
@@ -51,6 +55,7 @@ export async function PUT(req: Request) {
     const hasil = hitungSAW(state.kriteria, state.alternatif);
     const audit = auditData(state.kriteria, state.alternatif, hasil.totalBobot);
     const tersimpan = await simpanStateTerversi(
+      akses.projectId,
       state,
       hasil,
       audit,
