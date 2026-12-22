@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "@/styles/globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -42,6 +44,8 @@ export default function RootLayout({
       </head>
       <body className="antialiased bg-surface text-on-surface selection:bg-primary/40 selection:text-white">
         {children}
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );
